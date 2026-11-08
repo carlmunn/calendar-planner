@@ -1,0 +1,533 @@
+//import RowItem from "./RowItem";
+import Month from "./Month";
+import useDragSelect from "./useDragSelect";
+import { useState, useMemo, useCallback, useEffect } from "react";
+
+import {
+  startOfMonth,
+  endOfMonth,
+  eachMonthOfInterval,
+  eachDayOfInterval,
+  addMonths,
+  addWeeks,
+  addDays,
+  format,
+  parseISO,
+  subDays,
+  isValid,
+} from "date-fns";
+
+const STORAGE_KEY = "cal-app:v1";
+const NO_DATES = new Set();
+
+const MARK_COLOURS = [
+  { id: "red", label: "Red" },
+  { id: "orange", label: "Orange" },
+  { id: "yellow", label: "Yellow" },
+  { id: "green", label: "Green" },
+  { id: "teal", label: "Teal" },
+  { id: "blue", label: "Blue" },
+  { id: "purple", label: "Purple" },
+  { id: "pink", label: "Pink" },
+  { id: "midnight", label: "Midnight blue" },
+];
+
+const normaliseIntervalValue = function (value) {
+  return Math.max(1, Math.floor(Number(value)) || 1);
+};
+
+const addInterval = function (date, value, unit) {
+  const v = normaliseIntervalValue(value);
+  switch (unit) {
+    case "days":
+      return addDays(date, v);
+    case "weeks":
+      return addWeeks(date, v);
+    case "months":
+      return addMonths(date, v);
+    default:
+      return addWeeks(date, v);
+  }
+};
+
+const buildIntervalDateKeys = function (start, limit, value, unit) {
+  const keys = new Set();
+  let cursor = start;
+  // safety cap so a bad value/unit combo can't spin forever
+  let guard = 0;
+
+  while (cursor <= limit && guard < 1000) {
+    keys.add(format(cursor, "yyyy-MM-dd"));
+    cursor = addInterval(cursor, value, unit);
+    guard++;
+  }
+
+  return keys;
+};
+
+const parseDateInput = function (value) {
+  const date = value ? parseISO(value) : null;
+  return date && isValid(date) ? date : null;
+};
+
+const loadSaved = function () {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    return saved && typeof saved === "object" ? saved : {};
+  } catch {
+    return {};
+  }
+};
+
+const saveSettings = function (settings) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // storage full or blocked (private mode): nothing useful to do
+    //
+  }
+};
+
+const buildMark = function (color, muted) {
+  const mark = {};
+  if (color) mark.color = color;
+  if (muted) mark.muted = true;
+  return mark;
+};
+
+// A tool is "mute" or a colour id. Colour and muted are kept independently,
+// so muting a coloured date keeps its colour underneath.
+//
+const markHasTool = function (mark, tool) {
+  if (!mark) return false;
+  return tool === "mute" ? !!mark.muted : mark.color === tool;
+};
+
+const applyToolToMark = function (mark = {}, tool, on) {
+  if (tool === "mute") return buildMark(mark.color, on);
+  if (on) return buildMark(tool, mark.muted);
+  return buildMark(mark.color === tool ? null : mark.color, mark.muted);
+};
+
+const setMarkForDate = function (marks, dateKey, mark) {
+  const rest = { ...marks };
+  delete rest[dateKey];
+  if (Object.keys(mark).length === 0) return rest;
+  return { ...rest, [dateKey]: mark };
+};
+
+const dateKeysBetween = function (fromKey, toKey) {
+  const [first, last] = [fromKey, toKey].sort();
+  return eachDayOfInterval({
+    start: parseISO(first),
+    end: parseISO(last),
+  }).map((date) => format(date, "yyyy-MM-dd"));
+};
+
+// The anchor (where the drag started) decides the direction: if it already
+// has the tool, the whole range is cleared, otherwise the whole range is set.
+// A plain click is a one-day range, so it toggles.
+//
+const applyToolToRange = function (marks, anchorKey, endKey, tool) {
+  const on = !markHasTool(marks[anchorKey], tool);
+  return dateKeysBetween(anchorKey, endKey).reduce(
+    (acc, key) => setMarkForDate(acc, key, applyToolToMark(acc[key], tool, on)),
+    marks,
+  );
+};
+
+// Adds a normal mute mark to every visible date before today, so
+// "Clear muted" undoes it like any other mute.
+//
+const mutePastDates = function (marks, firstVisibleKey, lastVisibleKey) {
+  const yesterdayKey = format(subDays(new Date(), 1), "yyyy-MM-dd");
+  const lastKey = [lastVisibleKey, yesterdayKey].sort()[0];
+  if (firstVisibleKey > lastKey) return marks;
+
+  return dateKeysBetween(firstVisibleKey, lastKey).reduce(
+    (acc, key) =>
+      setMarkForDate(acc, key, applyToolToMark(acc[key], "mute", true)),
+    marks,
+  );
+};
+
+const clearMarkField = function (marks, field) {
+  return Object.keys(marks).reduce((acc, key) => {
+    const { [field]: _removed, ...rest } = marks[key];
+    return setMarkForDate(acc, key, rest);
+  }, marks);
+};
+
+const MAX_MONTHS = 24;
+const KNOWN_TOOLS = ["none", "mute", ...MARK_COLOURS.map((c) => c.id)];
+
+const restoreCount = function (value, fallback) {
+  const count = Math.floor(Number(value));
+  if (!count) return fallback;
+  return Math.min(MAX_MONTHS, Math.max(1, count));
+};
+
+const restoreTool = function (value) {
+  return KNOWN_TOOLS.includes(value) ? value : "none";
+};
+
+export default function CalApp(props) {
+  const [saved] = useState(loadSaved);
+
+  let [count, setCount] = useState(() =>
+    restoreCount(saved.count, props.count || 1),
+  );
+  let [start, setStart] = useState(
+    () => parseDateInput(saved.start) || props.start,
+  );
+  let [intervalsEnabled, setIntervalsEnabled] = useState(
+    saved.intervalsEnabled ?? true,
+  );
+  let [intervalValue, setIntervalValue] = useState(
+    saved.intervalValue ?? (props.intervalValue || 8),
+  );
+  let [intervalUnit, setIntervalUnit] = useState(
+    saved.intervalUnit || props.intervalUnit || "weeks",
+  );
+  let [showToday, setShowToday] = useState(saved.showToday ?? true);
+  let [marks, setMarks] = useState(saved.marks || {});
+  let [activeTool, setActiveTool] = useState(() =>
+    restoreTool(saved.activeTool),
+  );
+
+  const startTime = start.getTime();
+  const startKey = format(start, "yyyy-MM-dd");
+  const intervalStep = normaliseIntervalValue(intervalValue);
+
+  useEffect(
+    function () {
+      saveSettings({
+        count,
+        start: startKey,
+        intervalsEnabled,
+        intervalValue,
+        intervalUnit,
+        showToday,
+        activeTool,
+        marks,
+      });
+    },
+    [
+      count,
+      activeTool,
+      startKey,
+      intervalsEnabled,
+      intervalValue,
+      intervalUnit,
+      showToday,
+      marks,
+    ],
+  );
+
+  const handleCountChange = function (evt) {
+    setCount(Number(evt.target.value));
+  };
+
+  const handleStartChange = function (evt) {
+    setStart(parseDateInput(evt.target.value) || new Date());
+  };
+
+  const handleStartToday = function () {
+    setStart(new Date());
+  };
+
+  const handleIntervalsToggle = function (evt) {
+    setIntervalsEnabled(evt.target.checked);
+  };
+
+  const handleIntervalValueChange = function (evt) {
+    // keep the raw string so the field can be cleared while typing;
+    // intervalStep is the clamped number used for calculations
+    //
+    setIntervalValue(evt.target.value);
+  };
+
+  const handleIntervalUnitChange = function (evt) {
+    setIntervalUnit(evt.target.value);
+  };
+
+  const handleToolSelect = function (tool) {
+    setActiveTool((current) => (current === tool ? "none" : tool));
+  };
+
+  const handleShowTodayToggle = function (evt) {
+    setShowToday(evt.target.checked);
+  };
+
+  const handleClearColours = function () {
+    setMarks((current) => clearMarkField(current, "color"));
+  };
+
+  const handleClearMuted = function () {
+    setMarks((current) => clearMarkField(current, "muted"));
+  };
+
+  const handleRangeSelect = useCallback(
+    function (anchorKey, endKey) {
+      if (activeTool === "none") return;
+      setMarks((current) =>
+        applyToolToRange(current, anchorKey, endKey, activeTool),
+      );
+    },
+    [activeTool],
+  );
+
+  // keyboard activation (Enter/Space) marks a single day; pointer
+  // input goes through the drag handler instead
+  //
+  const handleDayKeyActivate = useCallback(
+    (dateKey) => handleRangeSelect(dateKey, dateKey),
+    [handleRangeSelect],
+  );
+
+  const toolActive = activeTool !== "none";
+  const { dragFrom, dragTo, handlePointerDown } = useDragSelect(
+    toolActive,
+    handleRangeSelect,
+  );
+
+  // Dependencies are primitives (timestamps, numbers, strings) so the
+  // memo actually hits; Date objects would be new on every render.
+  //
+  const monthList = useMemo(
+    function () {
+      const startMonth = startOfMonth(startTime);
+      return eachMonthOfInterval({
+        start: startMonth,
+        end: addMonths(startMonth, count),
+      });
+    },
+    [startTime, count],
+  );
+
+  const intervalDateKeys = useMemo(
+    function () {
+      if (!intervalsEnabled) return NO_DATES;
+      const rangeEnd = endOfMonth(addMonths(startOfMonth(startTime), count));
+      return buildIntervalDateKeys(
+        new Date(startTime),
+        rangeEnd,
+        intervalStep,
+        intervalUnit,
+      );
+    },
+    [intervalsEnabled, startTime, count, intervalStep, intervalUnit],
+  );
+
+  const todayKey = format(new Date(), "yyyy-MM-dd");
+  const firstVisibleKey = format(monthList[0], "yyyy-MM-dd");
+  const lastVisibleKey = format(
+    endOfMonth(monthList[monthList.length - 1]),
+    "yyyy-MM-dd",
+  );
+
+  const handleMutePast = function () {
+    setMarks((current) =>
+      mutePastDates(current, firstVisibleKey, lastVisibleKey),
+    );
+  };
+
+  // months are consecutive, so a January that isn't the first card
+  // always has the December before it on screen
+  //
+  const months = useMemo(
+    () =>
+      monthList.map((month, index) => {
+        return (
+          <Month
+            key={month.getTime()}
+            month={month}
+            newYear={index > 0 && month.getMonth() === 0}
+            intervalDateKeys={intervalDateKeys}
+            marks={marks}
+            showToday={showToday}
+            toolActive={toolActive}
+            dragFrom={dragFrom}
+            dragTo={dragTo}
+            onDayKeyActivate={handleDayKeyActivate}
+          />
+        );
+      }),
+    [
+      monthList,
+      intervalDateKeys,
+      marks,
+      showToday,
+      toolActive,
+      dragFrom,
+      dragTo,
+      handleDayKeyActivate,
+    ],
+  );
+
+  const markList = Object.values(marks);
+  const hasColours = markList.some((mark) => mark.color);
+  const hasMuted = markList.some((mark) => mark.muted);
+
+  return (
+    <div className="cal-app">
+      <section className="settings">
+        <div className="option">
+          <label htmlFor="cal-count">Months: {count}</label>
+          <input
+            id="cal-count"
+            type="range"
+            min="1"
+            max={MAX_MONTHS}
+            step="1"
+            value={count}
+            onChange={handleCountChange}
+          />
+        </div>
+        <div className="option">
+          <div className="option-header">
+            <label htmlFor="cal-start-date">Start Date</label>
+            <button
+              type="button"
+              className="link-button"
+              aria-label="Set start date to today"
+              disabled={startKey === todayKey}
+              onClick={handleStartToday}
+            >
+              Today
+            </button>
+          </div>
+          <input
+            id="cal-start-date"
+            type="date"
+            name="cal-start-date"
+            value={startKey}
+            onChange={handleStartChange}
+          />
+        </div>
+        <div className="option">
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={showToday}
+              onChange={handleShowTodayToggle}
+            />
+            Highlight today
+          </label>
+        </div>
+        <div className="option">
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={intervalsEnabled}
+              onChange={handleIntervalsToggle}
+            />
+            Intervals
+          </label>
+          <div className="interval-inputs">
+            <input
+              id="cal-interval-value"
+              type="number"
+              name="cal-interval-value"
+              aria-label="Interval length"
+              min="1"
+              step="1"
+              value={intervalValue}
+              disabled={!intervalsEnabled}
+              onChange={handleIntervalValueChange}
+            />
+            <select
+              name="cal-interval-unit"
+              aria-label="Interval unit"
+              value={intervalUnit}
+              disabled={!intervalsEnabled}
+              onChange={handleIntervalUnitChange}
+            >
+              <option value="days">Days</option>
+              <option value="weeks">Weeks</option>
+              <option value="months">Months</option>
+            </select>
+          </div>
+        </div>
+        <div className="option option-wide">
+          <span className="option-label" id="cal-mark-label">
+            Mark dates
+          </span>
+          <div className="mark-bar">
+            <div
+              className="mark-tools"
+              role="group"
+              aria-labelledby="cal-mark-label"
+            >
+              <button
+                type="button"
+                className="mark-tool mark-tool-text"
+                aria-pressed={!toolActive}
+                onClick={() => setActiveTool("none")}
+              >
+                Off
+              </button>
+              {MARK_COLOURS.map((colour) => (
+                <button
+                  key={colour.id}
+                  type="button"
+                  className={`mark-tool mark-swatch mark-swatch-${colour.id}`}
+                  aria-label={colour.label}
+                  title={colour.label}
+                  aria-pressed={activeTool === colour.id}
+                  onClick={() => handleToolSelect(colour.id)}
+                />
+              ))}
+              <button
+                type="button"
+                className="mark-tool mark-tool-text mark-tool-mute"
+                aria-pressed={activeTool === "mute"}
+                onClick={() => handleToolSelect("mute")}
+              >
+                Mute
+              </button>
+            </div>
+            <div className="mark-clears">
+              <button
+                type="button"
+                className="mark-clear"
+                disabled={firstVisibleKey >= todayKey}
+                onClick={handleMutePast}
+              >
+                Mute past dates
+              </button>
+              <button
+                type="button"
+                className="mark-clear"
+                disabled={!hasColours}
+                onClick={handleClearColours}
+              >
+                Clear colours
+              </button>
+              <button
+                type="button"
+                className="mark-clear"
+                disabled={!hasMuted}
+                onClick={handleClearMuted}
+              >
+                Clear muted
+              </button>
+            </div>
+          </div>
+          <p className="mark-hint">
+            {toolActive
+              ? "Click a date to toggle, or drag across dates to mark a range. Pick Off when done."
+              : "Pick a colour or Mute, then click or drag across dates."}
+          </p>
+        </div>
+      </section>
+
+      <section
+        className={toolActive ? "months marking" : "months"}
+        onPointerDown={handlePointerDown}
+      >
+        {months}
+      </section>
+    </div>
+  );
+}

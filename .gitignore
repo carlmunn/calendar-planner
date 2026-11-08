@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output (react-scripts build)
+build/
+
+# Test coverage
+coverage/
+
+# Environment files (CRA reads these; keep secrets out of git)
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Caches
+.eslintcache
+.cache/
+
+# Editors and OS
+.DS_Store
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
