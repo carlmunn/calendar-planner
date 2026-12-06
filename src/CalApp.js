@@ -210,6 +210,23 @@ const applyTheme = function (theme) {
   }
 };
 
+const DARK_QUERY = "(prefers-color-scheme: dark)";
+
+// tracks the OS setting so the toggle knows what "system" looks like now
+//
+const useSystemDark = function () {
+  const [dark, setDark] = useState(() => matchMedia(DARK_QUERY).matches);
+
+  useEffect(function () {
+    const query = matchMedia(DARK_QUERY);
+    const handleChange = (evt) => setDark(evt.matches);
+    query.addEventListener("change", handleChange);
+    return () => query.removeEventListener("change", handleChange);
+  }, []);
+
+  return dark;
+};
+
 const restoreTool = function (value) {
   return KNOWN_TOOLS.includes(value) ? value : "none";
 };
@@ -287,7 +304,7 @@ export default function CalApp(props) {
     () => parseDateInput(saved.start) || defaults.start,
   );
   let [intervalsEnabled, setIntervalsEnabled] = useState(
-    saved.intervalsEnabled ?? true,
+    saved.intervalsEnabled ?? false,
   );
   let [intervalValue, setIntervalValue] = useState(
     saved.intervalValue ?? defaults.intervalValue,
@@ -295,7 +312,7 @@ export default function CalApp(props) {
   let [intervalUnit, setIntervalUnit] = useState(
     saved.intervalUnit || defaults.intervalUnit,
   );
-  let [showToday, setShowToday] = useState(saved.showToday ?? true);
+  let [showToday, setShowToday] = useState(saved.showToday ?? false);
   let [theme, setTheme] = useState(() => restoreTheme(saved.theme));
   let [marks, setMarks] = useState(() => restoreMarks(saved.marks));
   let [notes, setNotes] = useState(() => restoreNotes(saved.notes));
@@ -380,8 +397,17 @@ export default function CalApp(props) {
   //
   useLayoutEffect(() => applyTheme(theme), [theme]);
 
+  const systemDark = useSystemDark();
+  const shownTheme =
+    theme === "system" ? (systemDark ? "dark" : "light") : theme;
+  const nextTheme = shownTheme === "dark" ? "light" : "dark";
+
   const handleThemeChange = function (evt) {
     setTheme(evt.target.value);
+  };
+
+  const handleThemeToggle = function () {
+    setTheme(nextTheme);
   };
 
   const handleShowTodayToggle = function (evt) {
@@ -391,10 +417,10 @@ export default function CalApp(props) {
   const resetSettings = function () {
     setCount(defaults.count);
     setStart(defaults.start);
-    setIntervalsEnabled(true);
+    setIntervalsEnabled(false);
     setIntervalValue(defaults.intervalValue);
     setIntervalUnit(defaults.intervalUnit);
-    setShowToday(true);
+    setShowToday(false);
     setActiveTool("none");
   };
 
@@ -598,7 +624,18 @@ export default function CalApp(props) {
           </label>
         </div>
         <div className="option option-theme">
-          <label htmlFor="cal-theme">Theme</label>
+          <div className="option-header">
+            <label htmlFor="cal-theme">Theme</label>
+            <button
+              type="button"
+              className="link-button"
+              aria-label={`Switch to ${nextTheme} theme`}
+              title={`Switch to ${nextTheme} theme`}
+              onClick={handleThemeToggle}
+            >
+              {nextTheme === "dark" ? "☾ Dark" : "☀ Light"}
+            </button>
+          </div>
           <select
             id="cal-theme"
             className="theme-select"
@@ -775,7 +812,7 @@ export default function CalApp(props) {
       {showNotes && (
         <Notes
           notes={notes}
-          defaultDate={todayKey}
+          defaultDate={firstVisibleKey}
           highlightDate={hoveredNoteDate}
           onAdd={handleNoteAdd}
           onUpdate={handleNoteUpdate}

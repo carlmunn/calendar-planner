@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { format, parseISO } from "date-fns";
 
 const formatNoteDate = function (dateKey) {
@@ -110,6 +110,11 @@ export default function Notes(props) {
     onHide,
   } = props;
   const [date, setDate] = useState(defaultDate);
+
+  // follow the first visible month when the range moves, so the date
+  // picker opens on a month that is on screen
+  //
+  useEffect(() => setDate(defaultDate), [defaultDate]);
   const [text, setText] = useState("");
 
   const sortedNotes = useMemo(() => [...notes].sort(byDate), [notes]);
