@@ -19,15 +19,17 @@
   --cal-muted-ink: #8a909c;
   --cal-muted-hatch: rgba(31, 36, 48, 0.07);
 
-  --cal-mark-red: #b91c1c;
-  --cal-mark-orange: #c2410c;
+  /* One colour per hue family, alternating light and dark fills so
+     neighbours differ in brightness as well as hue. Purple/indigo is
+     left out because interval days already use it. */
+  /* */
+  --cal-mark-red: #dc2626;
+  --cal-mark-orange: #fb923c;
   --cal-mark-yellow: #facc15;
   --cal-mark-green: #15803d;
-  --cal-mark-teal: #0f766e;
-  --cal-mark-blue: #1d4ed8;
-  --cal-mark-purple: #7e22ce;
-  --cal-mark-pink: #be185d;
-  --cal-mark-midnight: #172554;
+  --cal-mark-blue: #38bdf8;
+  --cal-mark-pink: #f472b6;
+  --cal-mark-brown: #92400e;
   --cal-mark-ink-light: #ffffff;
   --cal-mark-ink-dark: #1f2430;
 }
@@ -240,20 +242,105 @@ ul {
   .mark-swatch-green {
     background: var(--cal-mark-green);
   }
-  .mark-swatch-teal {
-    background: var(--cal-mark-teal);
-  }
   .mark-swatch-blue {
     background: var(--cal-mark-blue);
-  }
-  .mark-swatch-purple {
-    background: var(--cal-mark-purple);
   }
   .mark-swatch-pink {
     background: var(--cal-mark-pink);
   }
-  .mark-swatch-midnight {
-    background: var(--cal-mark-midnight);
+  .mark-swatch-brown {
+    background: var(--cal-mark-brown);
+  }
+
+  .mark-tool-erase {
+    border-style: dashed;
+    border-color: var(--cal-muted);
+  }
+
+  .reset-menu {
+    position: relative;
+  }
+
+  .reset-panel {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 10;
+    width: min(280px, calc(100vw - 32px));
+    padding: 12px;
+    background: var(--cal-bg);
+    border: 1px solid var(--cal-border);
+    border-radius: 8px;
+    box-shadow: 0 6px 20px rgba(16, 24, 40, 0.15);
+    text-align: left;
+
+    fieldset {
+      margin: 0;
+      padding: 0;
+      border: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    legend {
+      padding: 0 0 8px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--cal-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    label.reset-option {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 400;
+      text-transform: none;
+      letter-spacing: 0;
+      color: var(--cal-ink);
+      cursor: pointer;
+
+      input {
+        margin: 0;
+        accent-color: var(--cal-accent);
+      }
+
+      &:has(input:disabled) {
+        color: var(--cal-muted);
+        cursor: not-allowed;
+      }
+    }
+  }
+
+  .reset-warning {
+    margin: 10px 0 0;
+    font-size: 12px;
+    color: var(--cal-mark-red);
+  }
+
+  .reset-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .reset-confirm:not(:disabled) {
+    border-color: var(--cal-mark-red);
+    color: var(--cal-mark-red);
+  }
+
+  /* on narrow screens the Reset button can wrap to the left edge,
+     where a right-anchored popover would run off screen */
+  /* */
+  @media (max-width: 640px) {
+    .reset-panel {
+      position: static;
+      margin-top: 8px;
+    }
   }
 
   .mark-clear {
@@ -474,7 +561,7 @@ ul {
   }
   td.day-color-orange {
     --mark-bg: var(--cal-mark-orange);
-    --mark-ink: var(--cal-mark-ink-light);
+    --mark-ink: var(--cal-mark-ink-dark);
   }
   td.day-color-yellow {
     --mark-bg: var(--cal-mark-yellow);
@@ -484,24 +571,16 @@ ul {
     --mark-bg: var(--cal-mark-green);
     --mark-ink: var(--cal-mark-ink-light);
   }
-  td.day-color-teal {
-    --mark-bg: var(--cal-mark-teal);
-    --mark-ink: var(--cal-mark-ink-light);
-  }
   td.day-color-blue {
     --mark-bg: var(--cal-mark-blue);
-    --mark-ink: var(--cal-mark-ink-light);
-  }
-  td.day-color-purple {
-    --mark-bg: var(--cal-mark-purple);
-    --mark-ink: var(--cal-mark-ink-light);
+    --mark-ink: var(--cal-mark-ink-dark);
   }
   td.day-color-pink {
     --mark-bg: var(--cal-mark-pink);
-    --mark-ink: var(--cal-mark-ink-light);
+    --mark-ink: var(--cal-mark-ink-dark);
   }
-  td.day-color-midnight {
-    --mark-bg: var(--cal-mark-midnight);
+  td.day-color-brown {
+    --mark-bg: var(--cal-mark-brown);
     --mark-ink: var(--cal-mark-ink-light);
   }
 
@@ -518,6 +597,126 @@ ul {
       font-weight: 400;
       text-decoration: line-through;
     }
+  }
+
+  /* white ring keeps the dot visible on dark and light fills */
+  /* */
+  .note-dot {
+    position: absolute;
+    left: 6px;
+    bottom: 6px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--cal-ink);
+    box-shadow: 0 0 0 1.5px var(--cal-bg);
+    pointer-events: none;
+  }
+
+  .notes {
+    max-width: 900px;
+    margin: 32px auto;
+    padding: 20px 24px;
+    background: var(--cal-bg);
+    border: 1px solid var(--cal-border);
+    border-radius: var(--cal-radius);
+    box-shadow: 0 1px 3px rgba(16, 24, 40, 0.06);
+    text-align: left;
+
+    h3 {
+      margin: 0 0 12px;
+      font-size: 15px;
+      font-weight: 600;
+    }
+  }
+
+  .note-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+
+    input {
+      padding: 6px 10px;
+      border: 1px solid var(--cal-border);
+      border-radius: 6px;
+      font-size: 14px;
+      color: var(--cal-ink);
+    }
+
+    input[type="text"] {
+      flex: 1 1 200px;
+      min-width: 0;
+    }
+  }
+
+  .note-button {
+    padding: 6px 12px;
+    border: 1px solid var(--cal-border);
+    border-radius: 6px;
+    background: var(--cal-bg);
+    color: var(--cal-ink);
+    font-size: 13px;
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--cal-accent);
+      outline-offset: 2px;
+    }
+  }
+
+  .note-add:not(:disabled) {
+    border-color: var(--cal-accent);
+    background: var(--cal-accent);
+    color: var(--cal-accent-ink);
+  }
+
+  .notes-empty {
+    margin: 12px 0 0;
+    font-size: 13px;
+    color: var(--cal-muted);
+  }
+
+  /* overrides the global ul/li starter styles */
+  /* */
+  ul.note-list {
+    margin: 12px 0 0;
+    padding: 0;
+    border: 0;
+    list-style: none;
+
+    li.note {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 4px 12px;
+      padding: 10px 0;
+      background: none;
+      border-top: 1px solid var(--cal-border);
+    }
+  }
+
+  .note-date {
+    flex: 0 0 120px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--cal-accent);
+  }
+
+  .note-text {
+    flex: 1 1 200px;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+
+  .note-actions {
+    display: flex;
+    gap: 6px;
   }
 
   .marking {

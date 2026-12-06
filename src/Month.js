@@ -11,6 +11,7 @@ const dayStateClassNames = function (cellDate, state) {
   if (state.inDragRange) names.push("day-in-range");
   if (state.color) names.push("day-colored", `day-color-${state.color}`);
   if (state.muted) names.push("day-muted");
+  if (state.notes) names.push("day-has-note");
   return names;
 };
 
@@ -20,6 +21,7 @@ const describeDay = function (cellDate, state) {
   if (state.isInterval) parts.push("interval");
   if (state.color) parts.push(state.color);
   if (state.muted) parts.push("muted");
+  if (state.notes) parts.push(`notes: ${state.notes.join("; ")}`);
   return parts.join(", ");
 };
 
@@ -28,6 +30,7 @@ export default function Month(props) {
   const offset = (month.getDay() + 6) % 7;
   const intervalDateKeys = props.intervalDateKeys;
   const marks = props.marks || NO_MARKS;
+  const notesByDate = props.notesByDate || NO_MARKS;
   const { dragFrom, dragTo, onDayKeyActivate } = props;
 
   // "yyyy-MM-dd" strings sort the same as the dates they represent
@@ -90,6 +93,7 @@ export default function Month(props) {
       inDragRange: isInDragRange(dateKey),
       color: mark?.color,
       muted: !!mark?.muted,
+      notes: notesByDate[dateKey],
     };
     const cNames = [weekdayClass, ...dayStateClassNames(cellDate, state)];
 
@@ -104,6 +108,7 @@ export default function Month(props) {
           onClick={(evt) => handleDayClick(evt, dateKey)}
         >
           <span className="day">{dayStr}</span>
+          {state.notes && <span className="note-dot" aria-hidden="true" />}
         </button>
       </td>
     );

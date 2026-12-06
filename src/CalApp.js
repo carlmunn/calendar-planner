@@ -1,5 +1,7 @@
 //import RowItem from "./RowItem";
 import Month from "./Month";
+import Notes from "./Notes";
+import ResetMenu from "./ResetMenu";
 import useDragSelect from "./useDragSelect";
 import { useState, useMemo, useCallback, useEffect } from "react";
 
@@ -25,12 +27,19 @@ const MARK_COLOURS = [
   { id: "orange", label: "Orange" },
   { id: "yellow", label: "Yellow" },
   { id: "green", label: "Green" },
-  { id: "teal", label: "Teal" },
-  { id: "blue", label: "Blue" },
-  { id: "purple", label: "Purple" },
+  { id: "blue", label: "Sky blue" },
   { id: "pink", label: "Pink" },
-  { id: "midnight", label: "Midnight blue" },
+  { id: "brown", label: "Brown" },
 ];
+
+// Colours dropped from the palette because they were too close to
+// others; saved marks using them move to the nearest remaining colour
+//
+const RETIRED_COLOURS = {
+  teal: "green",
+  midnight: "blue",
+  purple: "pink",
+};
 
 const normaliseIntervalValue = function (value) {
   return Math.max(1, Math.floor(Number(value)) || 1);
@@ -104,6 +113,7 @@ const markHasTool = function (mark, tool) {
 };
 
 const applyToolToMark = function (mark = {}, tool, on) {
+  if (tool === "erase") return buildMark(null, mark.muted);
   if (tool === "mute") return buildMark(mark.color, on);
   if (on) return buildMark(tool, mark.muted);
   return buildMark(mark.color === tool ? null : mark.color, mark.muted);
@@ -159,7 +169,8 @@ const clearMarkField = function (marks, field) {
 };
 
 const MAX_MONTHS = 24;
-const KNOWN_TOOLS = ["none", "mute", ...MARK_COLOURS.map((c) => c.id)];
+const COLOUR_IDS = MARK_COLOURS.map((c) => c.id);
+const KNOWN_TOOLS = ["none", "mute", "erase", ...COLOUR_IDS];
 
 const restoreCount = function (value, fallback) {
   const count = Math.floor(Number(value));
@@ -171,26 +182,75 @@ const restoreTool = function (value) {
   return KNOWN_TOOLS.includes(value) ? value : "none";
 };
 
+const restoreColour = function (color) {
+  const current = RETIRED_COLOURS[color] || color;
+  return COLOUR_IDS.includes(current) ? current : null;
+};
+
+const restoreMarks = function (value) {
+  if (!value || typeof value !== "object") return {};
+  return Object.keys(value).reduce((acc, key) => {
+    const mark = value[key] || {};
+    return setMarkForDate(
+      acc,
+      key,
+      buildMark(restoreColour(mark.color), mark.muted),
+    );
+  }, {});
+};
+
+const makeNoteId = function () {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+};
+
+const restoreNotes = function (value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(
+      (note) =>
+        note && typeof note.text === "string" && parseDateInput(note.date),
+    )
+    .map((note) => ({
+      id: String(note.id || makeNoteId()),
+      date: note.date,
+      text: note.text,
+    }));
+};
+
+const groupNotesByDate = function (notes) {
+  return notes.reduce((acc, note) => {
+    acc[note.date] = [...(acc[note.date] || []), note.text];
+    return acc;
+  }, {});
+};
+
 export default function CalApp(props) {
   const [saved] = useState(loadSaved);
+  const defaults = {
+    count: props.count || 1,
+    start: props.start,
+    intervalValue: props.intervalValue || 8,
+    intervalUnit: props.intervalUnit || "weeks",
+  };
 
   let [count, setCount] = useState(() =>
-    restoreCount(saved.count, props.count || 1),
+    restoreCount(saved.count, defaults.count),
   );
   let [start, setStart] = useState(
-    () => parseDateInput(saved.start) || props.start,
+    () => parseDateInput(saved.start) || defaults.start,
   );
   let [intervalsEnabled, setIntervalsEnabled] = useState(
     saved.intervalsEnabled ?? true,
   );
   let [intervalValue, setIntervalValue] = useState(
-    saved.intervalValue ?? (props.intervalValue || 8),
+    saved.intervalValue ?? defaults.intervalValue,
   );
   let [intervalUnit, setIntervalUnit] = useState(
-    saved.intervalUnit || props.intervalUnit || "weeks",
+    saved.intervalUnit || defaults.intervalUnit,
   );
   let [showToday, setShowToday] = useState(saved.showToday ?? true);
-  let [marks, setMarks] = useState(saved.marks || {});
+  let [marks, setMarks] = useState(() => restoreMarks(saved.marks));
+  let [notes, setNotes] = useState(() => restoreNotes(saved.notes));
   let [activeTool, setActiveTool] = useState(() =>
     restoreTool(saved.activeTool),
   );
@@ -210,6 +270,7 @@ export default function CalApp(props) {
         showToday,
         activeTool,
         marks,
+        notes,
       });
     },
     [
@@ -221,6 +282,7 @@ export default function CalApp(props) {
       intervalUnit,
       showToday,
       marks,
+      notes,
     ],
   );
 
@@ -259,13 +321,38 @@ export default function CalApp(props) {
     setShowToday(evt.target.checked);
   };
 
-  const handleClearColours = function () {
-    setMarks((current) => clearMarkField(current, "color"));
+  const resetSettings = function () {
+    setCount(defaults.count);
+    setStart(defaults.start);
+    setIntervalsEnabled(true);
+    setIntervalValue(defaults.intervalValue);
+    setIntervalUnit(defaults.intervalUnit);
+    setShowToday(true);
+    setActiveTool("none");
   };
 
-  const handleClearMuted = function () {
-    setMarks((current) => clearMarkField(current, "muted"));
+  const handleReset = function (parts) {
+    if (parts.colours) setMarks((current) => clearMarkField(current, "color"));
+    if (parts.muted) setMarks((current) => clearMarkField(current, "muted"));
+    if (parts.notes) setNotes([]);
+    if (parts.settings) resetSettings();
   };
+
+  const handleNoteAdd = function (date, text) {
+    setNotes((current) => [...current, { id: makeNoteId(), date, text }]);
+  };
+
+  const handleNoteUpdate = function (id, changes) {
+    setNotes((current) =>
+      current.map((note) => (note.id === id ? { ...note, ...changes } : note)),
+    );
+  };
+
+  const handleNoteDelete = function (id) {
+    setNotes((current) => current.filter((note) => note.id !== id));
+  };
+
+  const notesByDate = useMemo(() => groupNotesByDate(notes), [notes]);
 
   const handleRangeSelect = useCallback(
     function (anchorKey, endKey) {
@@ -345,6 +432,7 @@ export default function CalApp(props) {
             newYear={index > 0 && month.getMonth() === 0}
             intervalDateKeys={intervalDateKeys}
             marks={marks}
+            notesByDate={notesByDate}
             showToday={showToday}
             toolActive={toolActive}
             dragFrom={dragFrom}
@@ -357,6 +445,7 @@ export default function CalApp(props) {
       monthList,
       intervalDateKeys,
       marks,
+      notesByDate,
       showToday,
       toolActive,
       dragFrom,
@@ -486,6 +575,15 @@ export default function CalApp(props) {
               >
                 Mute
               </button>
+              <button
+                type="button"
+                className="mark-tool mark-tool-text mark-tool-erase"
+                title="Remove colours from dates"
+                aria-pressed={activeTool === "erase"}
+                onClick={() => handleToolSelect("erase")}
+              >
+                Erase
+              </button>
             </div>
             <div className="mark-clears">
               <button
@@ -496,28 +594,20 @@ export default function CalApp(props) {
               >
                 Mute past dates
               </button>
-              <button
-                type="button"
-                className="mark-clear"
-                disabled={!hasColours}
-                onClick={handleClearColours}
-              >
-                Clear colours
-              </button>
-              <button
-                type="button"
-                className="mark-clear"
-                disabled={!hasMuted}
-                onClick={handleClearMuted}
-              >
-                Clear muted
-              </button>
+              <ResetMenu
+                hasColours={hasColours}
+                hasMuted={hasMuted}
+                noteCount={notes.length}
+                onReset={handleReset}
+              />
             </div>
           </div>
           <p className="mark-hint">
             {toolActive
-              ? "Click a date to toggle, or drag across dates to mark a range. Pick Off when done."
-              : "Pick a colour or Mute, then click or drag across dates."}
+              ? activeTool === "erase"
+                ? "Click or drag across dates to remove their colour. Muted dates stay muted. Pick Off when done."
+                : "Click a date to toggle, or drag across dates to mark a range. Pick Off when done."
+              : "Pick a colour, Mute or Erase, then click or drag across dates."}
           </p>
         </div>
       </section>
@@ -528,6 +618,14 @@ export default function CalApp(props) {
       >
         {months}
       </section>
+
+      <Notes
+        notes={notes}
+        defaultDate={todayKey}
+        onAdd={handleNoteAdd}
+        onUpdate={handleNoteUpdate}
+        onDelete={handleNoteDelete}
+      />
     </div>
   );
 }
