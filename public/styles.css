@@ -153,14 +153,24 @@ ul {
     }
   }
 
-  .theme-select {
-    width: 100%;
-    padding: 6px 10px;
+  .theme-toggle {
+    padding: 6px 12px;
     border: 1px solid var(--cal-border);
     border-radius: 6px;
-    font-size: 14px;
-    color: var(--cal-ink);
     background: var(--cal-bg);
+    color: var(--cal-ink);
+    font-size: 14px;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--cal-accent);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--cal-accent);
+      outline-offset: 2px;
+    }
   }
 
   > .option-theme {

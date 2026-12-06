@@ -189,14 +189,12 @@ const restoreCount = function (value, fallback) {
   return Math.min(MAX_MONTHS, Math.max(1, count));
 };
 
-const THEMES = [
-  { id: "system", label: "System" },
-  { id: "light", label: "Light" },
-  { id: "dark", label: "Dark" },
-];
+// "system" until the theme button is first clicked
+//
+const THEMES = ["system", "light", "dark"];
 
 const restoreTheme = function (value) {
-  return THEMES.some((theme) => theme.id === value) ? value : "system";
+  return THEMES.includes(value) ? value : "system";
 };
 
 // "system" removes the attribute so the CSS follows the OS setting
@@ -401,10 +399,6 @@ export default function CalApp(props) {
   const shownTheme =
     theme === "system" ? (systemDark ? "dark" : "light") : theme;
   const nextTheme = shownTheme === "dark" ? "light" : "dark";
-
-  const handleThemeChange = function (evt) {
-    setTheme(evt.target.value);
-  };
 
   const handleThemeToggle = function () {
     setTheme(nextTheme);
@@ -624,30 +618,16 @@ export default function CalApp(props) {
           </label>
         </div>
         <div className="option option-theme">
-          <div className="option-header">
-            <label htmlFor="cal-theme">Theme</label>
-            <button
-              type="button"
-              className="link-button"
-              aria-label={`Switch to ${nextTheme} theme`}
-              title={`Switch to ${nextTheme} theme`}
-              onClick={handleThemeToggle}
-            >
-              {nextTheme === "dark" ? "☾ Dark" : "☀ Light"}
-            </button>
-          </div>
-          <select
-            id="cal-theme"
-            className="theme-select"
-            value={theme}
-            onChange={handleThemeChange}
+          <span className="option-label">Theme</span>
+          <button
+            type="button"
+            className="theme-toggle"
+            aria-label={`Switch to ${nextTheme} theme`}
+            title={`Switch to ${nextTheme} theme`}
+            onClick={handleThemeToggle}
           >
-            {THEMES.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+            {nextTheme === "dark" ? "☾ Dark" : "☀ Light"}
+          </button>
         </div>
         <div className="option">
           <label className="toggle">
