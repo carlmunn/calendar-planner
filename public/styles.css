@@ -613,6 +613,55 @@ ul {
     pointer-events: none;
   }
 
+  .note-tip {
+    display: none;
+  }
+
+  /* Desktop only. With many months the notes list is far below, so the
+     hovered cell shows its notes in a popup. Anchor positioning with
+     position: fixed escapes the month card's overflow: hidden, and only
+     the hovered cell carries the anchor name so it stays unique.
+     Browsers without anchor positioning skip the popup; the notes list
+     highlight and the cell's aria-label still name the note. */
+  /* */
+  @media (hover: hover) and (pointer: fine) {
+    @supports (position-area: top) {
+      .note-popups td.day-has-note:hover {
+        anchor-name: --note-day;
+
+        .note-tip {
+          display: flex;
+        }
+      }
+    }
+  }
+
+  .note-tip {
+    position: fixed;
+    position-anchor: --note-day;
+    position-area: top;
+    position-try-fallbacks: flip-block, flip-inline;
+    z-index: 20;
+    flex-direction: column;
+    gap: 4px;
+    width: max-content;
+    max-width: 240px;
+    margin: 6px;
+    padding: 8px 10px;
+    background: var(--cal-header-bg);
+    color: var(--cal-bg);
+    border-radius: 6px;
+    box-shadow: 0 6px 20px rgba(16, 24, 40, 0.2);
+    font-size: 12px;
+    line-height: 1.35;
+    text-align: left;
+    pointer-events: none;
+  }
+
+  .note-tip-line {
+    overflow-wrap: anywhere;
+  }
+
   .notes {
     max-width: 900px;
     margin: 32px auto;
@@ -624,10 +673,42 @@ ul {
     text-align: left;
 
     h3 {
-      margin: 0 0 12px;
+      margin: 0;
       font-size: 15px;
       font-weight: 600;
     }
+  }
+
+  .notes-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
+  .notes .link-button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--cal-accent);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--cal-accent);
+      outline-offset: 2px;
+      border-radius: 2px;
+    }
+  }
+
+  .notes-toggle {
+    margin: 32px auto;
+    text-align: center;
   }
 
   .note-form {
@@ -695,9 +776,15 @@ ul {
       flex-wrap: wrap;
       align-items: baseline;
       gap: 4px 12px;
-      padding: 10px 0;
+      padding: 10px 8px;
       background: none;
       border-top: 1px solid var(--cal-border);
+      transition: background-color 0.15s ease;
+    }
+
+    li.note-highlight {
+      background: var(--cal-weekend);
+      box-shadow: inset 3px 0 0 var(--cal-accent);
     }
   }
 

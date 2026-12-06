@@ -10,7 +10,7 @@ const byDate = function (a, b) {
 };
 
 function NoteItem(props) {
-  const { note, onUpdate, onDelete } = props;
+  const { note, highlighted, onUpdate, onDelete } = props;
   const [editing, setEditing] = useState(false);
   const [date, setDate] = useState(note.date);
   const [text, setText] = useState(note.text);
@@ -72,7 +72,7 @@ function NoteItem(props) {
   }
 
   return (
-    <li className="note">
+    <li className={highlighted ? "note note-highlight" : "note"}>
       <time className="note-date" dateTime={note.date}>
         {formatNoteDate(note.date)}
       </time>
@@ -100,7 +100,15 @@ function NoteItem(props) {
 }
 
 export default function Notes(props) {
-  const { notes, defaultDate, onAdd, onUpdate, onDelete } = props;
+  const {
+    notes,
+    defaultDate,
+    highlightDate,
+    onAdd,
+    onUpdate,
+    onDelete,
+    onHide,
+  } = props;
   const [date, setDate] = useState(defaultDate);
   const [text, setText] = useState("");
 
@@ -116,7 +124,12 @@ export default function Notes(props) {
 
   return (
     <section className="notes" aria-labelledby="cal-notes-heading">
-      <h3 id="cal-notes-heading">Notes</h3>
+      <div className="notes-header">
+        <h3 id="cal-notes-heading">Notes</h3>
+        <button type="button" className="link-button" onClick={onHide}>
+          Hide
+        </button>
+      </div>
       <form className="note-form" onSubmit={handleAdd}>
         <input
           type="date"
@@ -148,6 +161,7 @@ export default function Notes(props) {
             <NoteItem
               key={note.id}
               note={note}
+              highlighted={note.date === highlightDate}
               onUpdate={onUpdate}
               onDelete={onDelete}
             />

@@ -169,6 +169,10 @@ const clearMarkField = function (marks, field) {
 };
 
 const MAX_MONTHS = 24;
+// above this many months the notes list is too far below the calendars
+// to be useful on hover, so notes show as a popup on the cell instead
+//
+const NOTE_POPUP_AFTER_MONTHS = 3;
 const COLOUR_IDS = MARK_COLOURS.map((c) => c.id);
 const KNOWN_TOOLS = ["none", "mute", "erase", ...COLOUR_IDS];
 
@@ -251,6 +255,7 @@ export default function CalApp(props) {
   let [showToday, setShowToday] = useState(saved.showToday ?? true);
   let [marks, setMarks] = useState(() => restoreMarks(saved.marks));
   let [notes, setNotes] = useState(() => restoreNotes(saved.notes));
+  let [showNotes, setShowNotes] = useState(saved.showNotes ?? false);
   let [activeTool, setActiveTool] = useState(() =>
     restoreTool(saved.activeTool),
   );
@@ -271,6 +276,7 @@ export default function CalApp(props) {
         activeTool,
         marks,
         notes,
+        showNotes,
       });
     },
     [
@@ -283,6 +289,7 @@ export default function CalApp(props) {
       showToday,
       marks,
       notes,
+      showNotes,
     ],
   );
 
@@ -353,6 +360,7 @@ export default function CalApp(props) {
   };
 
   const notesByDate = useMemo(() => groupNotesByDate(notes), [notes]);
+  const [hoveredNoteDate, setHoveredNoteDate] = useState(null);
 
   const handleRangeSelect = useCallback(
     function (anchorKey, endKey) {
@@ -433,6 +441,7 @@ export default function CalApp(props) {
             intervalDateKeys={intervalDateKeys}
             marks={marks}
             notesByDate={notesByDate}
+            onNoteHover={setHoveredNoteDate}
             showToday={showToday}
             toolActive={toolActive}
             dragFrom={dragFrom}
@@ -613,19 +622,40 @@ export default function CalApp(props) {
       </section>
 
       <section
-        className={toolActive ? "months marking" : "months"}
+        className={[
+          "months",
+          toolActive && "marking",
+          (!showNotes || monthList.length > NOTE_POPUP_AFTER_MONTHS) &&
+            "note-popups",
+        ]
+          .filter(Boolean)
+          .join(" ")}
         onPointerDown={handlePointerDown}
       >
         {months}
       </section>
 
-      <Notes
-        notes={notes}
-        defaultDate={todayKey}
-        onAdd={handleNoteAdd}
-        onUpdate={handleNoteUpdate}
-        onDelete={handleNoteDelete}
-      />
+      {showNotes ? (
+        <Notes
+          notes={notes}
+          defaultDate={todayKey}
+          highlightDate={hoveredNoteDate}
+          onAdd={handleNoteAdd}
+          onUpdate={handleNoteUpdate}
+          onDelete={handleNoteDelete}
+          onHide={() => setShowNotes(false)}
+        />
+      ) : (
+        <div className="notes-toggle">
+          <button
+            type="button"
+            className="note-button"
+            onClick={() => setShowNotes(true)}
+          >
+            {notes.length ? `Show notes (${notes.length})` : "Add notes"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

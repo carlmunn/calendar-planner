@@ -31,7 +31,7 @@ export default function Month(props) {
   const intervalDateKeys = props.intervalDateKeys;
   const marks = props.marks || NO_MARKS;
   const notesByDate = props.notesByDate || NO_MARKS;
-  const { dragFrom, dragTo, onDayKeyActivate } = props;
+  const { dragFrom, dragTo, onDayKeyActivate, onNoteHover } = props;
 
   // "yyyy-MM-dd" strings sort the same as the dates they represent
   //
@@ -44,6 +44,13 @@ export default function Month(props) {
   const handleDayClick = function (evt, dateKey) {
     if (evt.detail !== 0) return;
     onDayKeyActivate(dateKey);
+  };
+
+  // mouse only: touch has no hover, and a tap would leave it stuck on
+  //
+  const handleNoteHover = function (evt, dateKey) {
+    if (evt.pointerType !== "mouse" || !onNoteHover) return;
+    onNoteHover(dateKey);
   };
 
   const dayPos = {
@@ -98,7 +105,12 @@ export default function Month(props) {
     const cNames = [weekdayClass, ...dayStateClassNames(cellDate, state)];
 
     return (
-      <td key={`d-${dayNum}`} className={cNames.join(" ")}>
+      <td
+        key={`d-${dayNum}`}
+        className={cNames.join(" ")}
+        onPointerEnter={state.notes && ((evt) => handleNoteHover(evt, dateKey))}
+        onPointerLeave={state.notes && ((evt) => handleNoteHover(evt, null))}
+      >
         <button
           type="button"
           className="day-button"
@@ -110,6 +122,15 @@ export default function Month(props) {
           <span className="day">{dayStr}</span>
           {state.notes && <span className="note-dot" aria-hidden="true" />}
         </button>
+        {state.notes && (
+          <span className="note-tip" aria-hidden="true">
+            {state.notes.map((text, index) => (
+              <span key={index} className="note-tip-line">
+                {text}
+              </span>
+            ))}
+          </span>
+        )}
       </td>
     );
   };
