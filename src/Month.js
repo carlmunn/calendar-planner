@@ -19,8 +19,14 @@ const describeDay = function (cellDate, state) {
   const parts = [format(cellDate, "EEEE d MMMM yyyy")];
   if (isToday(cellDate)) parts.push("today");
   if (state.isInterval) parts.push("interval");
-  if (state.color) parts.push(state.color);
-  if (state.muted) parts.push("muted");
+  if (state.color) {
+    const meaning = state.legend?.[state.color]?.trim();
+    parts.push(meaning ? `${state.color}: ${meaning}` : state.color);
+  }
+  if (state.muted) {
+    const meaning = state.legend?.mute?.trim();
+    parts.push(meaning ? `muted: ${meaning}` : "muted");
+  }
   if (state.notes) parts.push(`notes: ${state.notes.join("; ")}`);
   return parts.join(", ");
 };
@@ -101,6 +107,7 @@ export default function Month(props) {
       color: mark?.color,
       muted: !!mark?.muted,
       notes: notesByDate[dateKey],
+      legend: props.legend,
     };
     const cNames = [weekdayClass, ...dayStateClassNames(cellDate, state)];
 

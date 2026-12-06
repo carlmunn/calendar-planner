@@ -124,7 +124,7 @@ export default function Notes(props) {
 
   return (
     <section className="notes" aria-labelledby="cal-notes-heading">
-      <div className="notes-header">
+      <div className="panel-header">
         <h3 id="cal-notes-heading">Notes</h3>
         <button type="button" className="link-button" onClick={onHide}>
           Hide

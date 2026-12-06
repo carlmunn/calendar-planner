@@ -1,23 +1,43 @@
+/* Theme: light-dark(light, dark) picks a value from the element's
+   color-scheme. "System" leaves both schemes allowed so the OS decides;
+   the theme picker sets data-theme on <html> to force one. */
+/* */
 :root {
-  --cal-bg: #ffffff;
-  --cal-ink: #1f2430;
-  --cal-muted: #9aa0ac;
-  --cal-border: #e8e9ed;
-  --cal-grid: #dcdfe5;
-  --cal-blank-bg: #f7f8fa;
-  --cal-weekend: #eef1ff;
-  --cal-header-bg: #20232b;
-  --cal-header-ink: #b7bac3;
-  --cal-accent: #6366f1;
-  --cal-accent-ink: #ffffff;
-  --cal-today-bg: #fff7ed;
-  --cal-today-ink: #c2410c;
+  color-scheme: light dark;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+:root {
+  --cal-page: light-dark(#ffffff, #0f1117);
+  --cal-bg: light-dark(#ffffff, #171a21);
+  --cal-ink: light-dark(#1f2430, #e6e8ec);
+  --cal-muted: light-dark(#9aa0ac, #8b919c);
+  --cal-border: light-dark(#e8e9ed, #2a2e38);
+  --cal-grid: light-dark(#dcdfe5, #2d313b);
+  --cal-blank-bg: light-dark(#f7f8fa, #12141a);
+  --cal-weekend: light-dark(#eef1ff, #1d2135);
+  --cal-header-bg: light-dark(#20232b, #0b0d12);
+  --cal-header-ink: light-dark(#b7bac3, #9aa0ac);
+  --cal-accent: light-dark(#6366f1, #818cf8);
+  --cal-accent-ink: light-dark(#ffffff, #11132a);
+  --cal-today-bg: light-dark(#fff7ed, #2b1d10);
+  --cal-today-ink: light-dark(#c2410c, #fdba74);
   --cal-today-ring: #f97316;
+  --cal-danger: light-dark(#dc2626, #f87171);
+  --cal-tip-bg: light-dark(#20232b, #e6e8ec);
+  --cal-tip-ink: light-dark(#ffffff, #1f2430);
   --cal-radius: 12px;
 
-  --cal-muted-bg: #f3f4f6;
-  --cal-muted-ink: #8a909c;
-  --cal-muted-hatch: rgba(31, 36, 48, 0.07);
+  --cal-muted-bg: light-dark(#f3f4f6, #1c1f26);
+  --cal-muted-ink: light-dark(#8a909c, #6b717d);
+  --cal-muted-hatch: color-mix(in srgb, var(--cal-ink) 7%, transparent);
 
   /* One colour per hue family, alternating light and dark fills so
      neighbours differ in brightness as well as hue. Purple/indigo is
@@ -30,8 +50,15 @@
   --cal-mark-blue: #38bdf8;
   --cal-mark-pink: #f472b6;
   --cal-mark-brown: #92400e;
+  /* mark fills are the same in both themes, so their text stays fixed */
+  /* */
   --cal-mark-ink-light: #ffffff;
   --cal-mark-ink-dark: #1f2430;
+}
+
+body {
+  background: var(--cal-page);
+  color: var(--cal-ink);
 }
 
 * {
@@ -124,6 +151,21 @@ ul {
       opacity: 0.5;
       cursor: not-allowed;
     }
+  }
+
+  .theme-select {
+    width: 100%;
+    padding: 6px 10px;
+    border: 1px solid var(--cal-border);
+    border-radius: 6px;
+    font-size: 14px;
+    color: var(--cal-ink);
+    background: var(--cal-bg);
+  }
+
+  > .option-theme {
+    flex: 0 1 auto;
+    min-width: 110px;
   }
 
   > .option-wide {
@@ -228,28 +270,7 @@ ul {
 
   .mark-swatch {
     border-color: transparent;
-  }
-
-  .mark-swatch-red {
-    background: var(--cal-mark-red);
-  }
-  .mark-swatch-orange {
-    background: var(--cal-mark-orange);
-  }
-  .mark-swatch-yellow {
-    background: var(--cal-mark-yellow);
-  }
-  .mark-swatch-green {
-    background: var(--cal-mark-green);
-  }
-  .mark-swatch-blue {
-    background: var(--cal-mark-blue);
-  }
-  .mark-swatch-pink {
-    background: var(--cal-mark-pink);
-  }
-  .mark-swatch-brown {
-    background: var(--cal-mark-brown);
+    background: var(--swatch-bg);
   }
 
   .mark-tool-erase {
@@ -318,7 +339,7 @@ ul {
   .reset-warning {
     margin: 10px 0 0;
     font-size: 12px;
-    color: var(--cal-mark-red);
+    color: var(--cal-danger);
   }
 
   .reset-actions {
@@ -329,8 +350,8 @@ ul {
   }
 
   .reset-confirm:not(:disabled) {
-    border-color: var(--cal-mark-red);
-    color: var(--cal-mark-red);
+    border-color: var(--cal-danger);
+    color: var(--cal-danger);
   }
 
   /* on narrow screens the Reset button can wrap to the left edge,
@@ -370,6 +391,30 @@ ul {
     font-size: 12px;
     color: var(--cal-muted);
   }
+}
+
+/* swatch colours, shared by the mark tools and the legend */
+/* */
+.mark-swatch-red {
+  --swatch-bg: var(--cal-mark-red);
+}
+.mark-swatch-orange {
+  --swatch-bg: var(--cal-mark-orange);
+}
+.mark-swatch-yellow {
+  --swatch-bg: var(--cal-mark-yellow);
+}
+.mark-swatch-green {
+  --swatch-bg: var(--cal-mark-green);
+}
+.mark-swatch-blue {
+  --swatch-bg: var(--cal-mark-blue);
+}
+.mark-swatch-pink {
+  --swatch-bg: var(--cal-mark-pink);
+}
+.mark-swatch-brown {
+  --swatch-bg: var(--cal-mark-brown);
 }
 
 .cal-app {
@@ -648,8 +693,8 @@ ul {
     max-width: 240px;
     margin: 6px;
     padding: 8px 10px;
-    background: var(--cal-header-bg);
-    color: var(--cal-bg);
+    background: var(--cal-tip-bg);
+    color: var(--cal-tip-ink);
     border-radius: 6px;
     box-shadow: 0 6px 20px rgba(16, 24, 40, 0.2);
     font-size: 12px;
@@ -662,7 +707,8 @@ ul {
     overflow-wrap: anywhere;
   }
 
-  .notes {
+  .notes,
+  .legend {
     max-width: 900px;
     margin: 32px auto;
     padding: 20px 24px;
@@ -679,14 +725,14 @@ ul {
     }
   }
 
-  .notes-header {
+  .panel-header {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
     margin-bottom: 12px;
   }
 
-  .notes .link-button {
+  .panel-header .link-button {
     padding: 0;
     border: 0;
     background: none;
@@ -706,9 +752,88 @@ ul {
     }
   }
 
-  .notes-toggle {
+  .section-toggles {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
     margin: 32px auto;
-    text-align: center;
+  }
+
+  .legend + .notes {
+    margin-top: 16px;
+  }
+
+  ul.legend-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 8px 24px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    list-style: none;
+
+    li.legend-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0;
+      background: none;
+    }
+  }
+
+  .legend-swatch {
+    background: var(--swatch-bg);
+    flex: 0 0 auto;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+  }
+
+  .legend-swatch-muted {
+    background-color: var(--cal-muted-bg);
+    background-image: repeating-linear-gradient(
+      135deg,
+      transparent 0 4px,
+      var(--cal-muted-hatch) 4px 5px
+    );
+    box-shadow: inset 0 0 0 1px var(--cal-border);
+  }
+
+  .legend-swatch-interval {
+    background: var(--cal-accent);
+  }
+
+  .legend-swatch-today {
+    background: var(--cal-today-bg);
+    box-shadow: inset 0 0 0 2px var(--cal-today-ring);
+  }
+
+  .legend-name {
+    flex: 0 0 72px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .legend-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 5px 8px;
+    border: 1px solid var(--cal-border);
+    border-radius: 6px;
+    font-size: 13px;
+    color: var(--cal-ink);
+  }
+
+  .legend-empty {
+    margin: 0 0 8px;
+    font-size: 13px;
+    color: var(--cal-muted);
+  }
+
+  .legend-fixed {
+    font-size: 13px;
+    color: var(--cal-muted);
   }
 
   .note-form {
@@ -816,13 +941,15 @@ ul {
     touch-action: none;
 
     &:hover {
-      box-shadow: inset 0 0 0 2px rgba(31, 36, 48, 0.25);
+      box-shadow: inset 0 0 0 2px
+        color-mix(in srgb, var(--cal-ink) 25%, transparent);
     }
   }
 
   .marking td.day-in-range .day-button {
-    background-color: rgba(31, 36, 48, 0.18);
-    box-shadow: inset 0 0 0 2px rgba(31, 36, 48, 0.45);
+    background-color: color-mix(in srgb, var(--cal-ink) 18%, transparent);
+    box-shadow: inset 0 0 0 2px
+      color-mix(in srgb, var(--cal-ink) 45%, transparent);
   }
 
   td.day-ignored.day-interval {

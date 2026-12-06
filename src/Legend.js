@@ -1,0 +1,91 @@
+const MAX_LABEL_LENGTH = 40;
+
+function LegendRow(props) {
+  const { swatchClass, name, children } = props;
+
+  return (
+    <li className="legend-row">
+      <span className={`legend-swatch ${swatchClass}`} aria-hidden="true" />
+      <span className="legend-name">{name}</span>
+      {children}
+    </li>
+  );
+}
+
+function EditableRow(props) {
+  const { id, name, swatchClass, labels, onLabelChange } = props;
+
+  return (
+    <LegendRow swatchClass={swatchClass} name={name}>
+      <input
+        type="text"
+        className="legend-input"
+        aria-label={`What ${name.toLowerCase()} means`}
+        placeholder="Add meaning"
+        maxLength={MAX_LABEL_LENGTH}
+        value={labels[id] || ""}
+        onChange={(evt) => onLabelChange(id, evt.target.value)}
+      />
+    </LegendRow>
+  );
+}
+
+export default function Legend(props) {
+  const {
+    colours,
+    showMuted,
+    labels,
+    intervalText,
+    showToday,
+    onLabelChange,
+    onHide,
+  } = props;
+  const hasMarks = colours.length > 0 || showMuted;
+
+  return (
+    <section className="legend" aria-labelledby="cal-legend-heading">
+      <div className="panel-header">
+        <h3 id="cal-legend-heading">Legend</h3>
+        <button type="button" className="link-button" onClick={onHide}>
+          Hide
+        </button>
+      </div>
+      {!hasMarks && (
+        <p className="legend-empty">
+          Colours and Muted appear here once you use them on a date.
+        </p>
+      )}
+      <ul className="legend-list">
+        {colours.map((colour) => (
+          <EditableRow
+            key={colour.id}
+            id={colour.id}
+            name={colour.label}
+            swatchClass={`mark-swatch-${colour.id}`}
+            labels={labels}
+            onLabelChange={onLabelChange}
+          />
+        ))}
+        {showMuted && (
+          <EditableRow
+            id="mute"
+            name="Muted"
+            swatchClass="legend-swatch-muted"
+            labels={labels}
+            onLabelChange={onLabelChange}
+          />
+        )}
+        {intervalText && (
+          <LegendRow swatchClass="legend-swatch-interval" name="Interval">
+            <span className="legend-fixed">{intervalText}</span>
+          </LegendRow>
+        )}
+        {showToday && (
+          <LegendRow swatchClass="legend-swatch-today" name="Today">
+            <span className="legend-fixed">Orange ring</span>
+          </LegendRow>
+        )}
+      </ul>
+    </section>
+  );
+}

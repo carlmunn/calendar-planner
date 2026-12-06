@@ -4,11 +4,12 @@ const NOTHING_SELECTED = {
   colours: false,
   muted: false,
   notes: false,
+  legend: false,
   settings: false,
 };
 
 export default function ResetMenu(props) {
-  const { hasColours, hasMuted, noteCount, onReset } = props;
+  const { hasColours, hasMuted, noteCount, hasLegend, onReset } = props;
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState(NOTHING_SELECTED);
   const [confirming, setConfirming] = useState(false);
@@ -22,6 +23,7 @@ export default function ResetMenu(props) {
       label: noteCount ? `Notes (${noteCount})` : "Notes",
       available: noteCount > 0,
     },
+    { id: "legend", label: "Legend labels", available: hasLegend },
     {
       id: "settings",
       label: "Settings (months, start, intervals, today)",

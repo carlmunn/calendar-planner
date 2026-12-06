@@ -1,9 +1,16 @@
 //import RowItem from "./RowItem";
 import Month from "./Month";
+import Legend from "./Legend";
 import Notes from "./Notes";
 import ResetMenu from "./ResetMenu";
 import useDragSelect from "./useDragSelect";
-import { useState, useMemo, useCallback, useEffect } from "react";
+import {
+  useState,
+  useMemo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+} from "react";
 
 import {
   startOfMonth,
@@ -182,8 +189,44 @@ const restoreCount = function (value, fallback) {
   return Math.min(MAX_MONTHS, Math.max(1, count));
 };
 
+const THEMES = [
+  { id: "system", label: "System" },
+  { id: "light", label: "Light" },
+  { id: "dark", label: "Dark" },
+];
+
+const restoreTheme = function (value) {
+  return THEMES.some((theme) => theme.id === value) ? value : "system";
+};
+
+// "system" removes the attribute so the CSS follows the OS setting
+//
+const applyTheme = function (theme) {
+  const root = document.documentElement;
+  if (theme === "system") {
+    delete root.dataset.theme;
+  } else {
+    root.dataset.theme = theme;
+  }
+};
+
 const restoreTool = function (value) {
   return KNOWN_TOOLS.includes(value) ? value : "none";
+};
+
+const LEGEND_IDS = [...COLOUR_IDS, "mute"];
+
+const restoreLegend = function (value) {
+  if (!value || typeof value !== "object") return {};
+  return LEGEND_IDS.reduce((acc, id) => {
+    const text = typeof value[id] === "string" ? value[id].trim() : "";
+    return text ? { ...acc, [id]: text } : acc;
+  }, {});
+};
+
+const describeInterval = function (step, unit) {
+  if (step === 1) return `Every ${unit.replace(/s$/, "")}`;
+  return `Every ${step} ${unit}`;
 };
 
 const restoreColour = function (color) {
@@ -253,9 +296,12 @@ export default function CalApp(props) {
     saved.intervalUnit || defaults.intervalUnit,
   );
   let [showToday, setShowToday] = useState(saved.showToday ?? true);
+  let [theme, setTheme] = useState(() => restoreTheme(saved.theme));
   let [marks, setMarks] = useState(() => restoreMarks(saved.marks));
   let [notes, setNotes] = useState(() => restoreNotes(saved.notes));
   let [showNotes, setShowNotes] = useState(saved.showNotes ?? false);
+  let [legend, setLegend] = useState(() => restoreLegend(saved.legend));
+  let [showLegend, setShowLegend] = useState(saved.showLegend ?? false);
   let [activeTool, setActiveTool] = useState(() =>
     restoreTool(saved.activeTool),
   );
@@ -277,6 +323,9 @@ export default function CalApp(props) {
         marks,
         notes,
         showNotes,
+        legend,
+        showLegend,
+        theme,
       });
     },
     [
@@ -290,6 +339,9 @@ export default function CalApp(props) {
       marks,
       notes,
       showNotes,
+      legend,
+      showLegend,
+      theme,
     ],
   );
 
@@ -324,6 +376,14 @@ export default function CalApp(props) {
     setActiveTool((current) => (current === tool ? "none" : tool));
   };
 
+  // layout effect so the saved theme is applied before the first paint
+  //
+  useLayoutEffect(() => applyTheme(theme), [theme]);
+
+  const handleThemeChange = function (evt) {
+    setTheme(evt.target.value);
+  };
+
   const handleShowTodayToggle = function (evt) {
     setShowToday(evt.target.checked);
   };
@@ -342,6 +402,7 @@ export default function CalApp(props) {
     if (parts.colours) setMarks((current) => clearMarkField(current, "color"));
     if (parts.muted) setMarks((current) => clearMarkField(current, "muted"));
     if (parts.notes) setNotes([]);
+    if (parts.legend) setLegend({});
     if (parts.settings) resetSettings();
   };
 
@@ -360,6 +421,22 @@ export default function CalApp(props) {
   };
 
   const notesByDate = useMemo(() => groupNotesByDate(notes), [notes]);
+
+  // empty text removes the entry so "Add legend" shows again when cleared
+  //
+  const handleLegendChange = function (id, text) {
+    setLegend((current) => {
+      const { [id]: _removed, ...rest } = current;
+      return text ? { ...rest, [id]: text } : rest;
+    });
+  };
+
+  const legendCount = Object.keys(legend).length;
+
+  const swatchLabel = function (colour) {
+    const meaning = legend[colour.id]?.trim();
+    return meaning ? `${colour.label}: ${meaning}` : colour.label;
+  };
   const [hoveredNoteDate, setHoveredNoteDate] = useState(null);
 
   const handleRangeSelect = useCallback(
@@ -441,6 +518,7 @@ export default function CalApp(props) {
             intervalDateKeys={intervalDateKeys}
             marks={marks}
             notesByDate={notesByDate}
+            legend={legend}
             onNoteHover={setHoveredNoteDate}
             showToday={showToday}
             toolActive={toolActive}
@@ -455,6 +533,7 @@ export default function CalApp(props) {
       intervalDateKeys,
       marks,
       notesByDate,
+      legend,
       showToday,
       toolActive,
       dragFrom,
@@ -466,6 +545,11 @@ export default function CalApp(props) {
   const markList = Object.values(marks);
   const hasColours = markList.some((mark) => mark.color);
   const hasMuted = markList.some((mark) => mark.muted);
+  // unused colours keep their saved meaning; it shows again once used
+  //
+  const usedColours = MARK_COLOURS.filter((colour) =>
+    markList.some((mark) => mark.color === colour.id),
+  );
 
   return (
     <div className="cal-app">
@@ -512,6 +596,21 @@ export default function CalApp(props) {
             />
             Highlight today
           </label>
+        </div>
+        <div className="option option-theme">
+          <label htmlFor="cal-theme">Theme</label>
+          <select
+            id="cal-theme"
+            className="theme-select"
+            value={theme}
+            onChange={handleThemeChange}
+          >
+            {THEMES.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
         </div>
         <div className="option">
           <label className="toggle">
@@ -570,8 +669,8 @@ export default function CalApp(props) {
                   key={colour.id}
                   type="button"
                   className={`mark-tool mark-swatch mark-swatch-${colour.id}`}
-                  aria-label={colour.label}
-                  title={colour.label}
+                  aria-label={swatchLabel(colour)}
+                  title={swatchLabel(colour)}
                   aria-pressed={activeTool === colour.id}
                   onClick={() => handleToolSelect(colour.id)}
                 />
@@ -607,6 +706,7 @@ export default function CalApp(props) {
                 hasColours={hasColours}
                 hasMuted={hasMuted}
                 noteCount={notes.length}
+                hasLegend={legendCount > 0}
                 onReset={handleReset}
               />
             </div>
@@ -635,7 +735,44 @@ export default function CalApp(props) {
         {months}
       </section>
 
-      {showNotes ? (
+      {(!showLegend || !showNotes) && (
+        <div className="section-toggles">
+          {!showLegend && (
+            <button
+              type="button"
+              className="note-button"
+              onClick={() => setShowLegend(true)}
+            >
+              {legendCount ? "Show legend" : "Add legend"}
+            </button>
+          )}
+          {!showNotes && (
+            <button
+              type="button"
+              className="note-button"
+              onClick={() => setShowNotes(true)}
+            >
+              {notes.length ? `Show notes (${notes.length})` : "Add notes"}
+            </button>
+          )}
+        </div>
+      )}
+
+      {showLegend && (
+        <Legend
+          colours={usedColours}
+          showMuted={hasMuted}
+          labels={legend}
+          intervalText={
+            intervalsEnabled && describeInterval(intervalStep, intervalUnit)
+          }
+          showToday={showToday}
+          onLabelChange={handleLegendChange}
+          onHide={() => setShowLegend(false)}
+        />
+      )}
+
+      {showNotes && (
         <Notes
           notes={notes}
           defaultDate={todayKey}
@@ -645,16 +782,6 @@ export default function CalApp(props) {
           onDelete={handleNoteDelete}
           onHide={() => setShowNotes(false)}
         />
-      ) : (
-        <div className="notes-toggle">
-          <button
-            type="button"
-            className="note-button"
-            onClick={() => setShowNotes(true)}
-          >
-            {notes.length ? `Show notes (${notes.length})` : "Add notes"}
-          </button>
-        </div>
       )}
     </div>
   );
