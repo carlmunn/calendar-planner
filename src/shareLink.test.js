@@ -196,6 +196,7 @@ describe("making a link", () => {
     intervalsEnabled: true,
     intervalStep: 2,
     intervalUnit: "weeks",
+    intervalFromKey: "2027-01-05",
     showToday: false,
   };
 
@@ -224,13 +225,19 @@ describe("making a link", () => {
     expect(object.colours).toEqual({ red: ["2027-01-10..12"] });
     expect(object.mute).toEqual(["2027-01-11", "20"]);
     expect(object.every).toBe("2w");
+    expect(object.from).toBe("2027-01-05");
+  });
+
+  test("reads the interval's own start date", () => {
+    const { state: back } = parse("?start=2027-01-01&every=2w&from=2027-01-05");
+    expect(format(back.intervalFrom, "yyyy-MM-dd")).toBe("2027-01-05");
   });
 
   test("builds a readable query", () => {
     const query = shareObjectToQuery(stateToShareObject(state, COLOUR_IDS));
     expect(query).toBe(
       "start=2027-01-01&months=2&red=2027-01-10..12" +
-        "&mute=2027-01-11,20&every=2w&legend.red=Trip" +
+        "&mute=2027-01-11,20&every=2w&from=2027-01-05&legend.red=Trip" +
         "&note=2027-01-12~Flight,+8am",
     );
   });

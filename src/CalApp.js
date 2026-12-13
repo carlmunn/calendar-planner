@@ -8,6 +8,11 @@ import About from "./About";
 import SharedBanner from "./SharedBanner";
 import useDragSelect from "./useDragSelect";
 import {
+  PAST_INTERVALS,
+  buildIntervalDateKeys,
+  normaliseIntervalValue,
+} from "./intervals";
+import {
   buildMark,
   setMarkForDate,
   applyToolToRange,
@@ -34,8 +39,6 @@ import {
   endOfMonth,
   eachMonthOfInterval,
   addMonths,
-  addWeeks,
-  addDays,
   format,
   parseISO,
   isValid,
@@ -61,39 +64,6 @@ const RETIRED_COLOURS = {
   teal: "green",
   midnight: "blue",
   purple: "pink",
-};
-
-const normaliseIntervalValue = function (value) {
-  return Math.max(1, Math.floor(Number(value)) || 1);
-};
-
-const addInterval = function (date, value, unit) {
-  const v = normaliseIntervalValue(value);
-  switch (unit) {
-    case "days":
-      return addDays(date, v);
-    case "weeks":
-      return addWeeks(date, v);
-    case "months":
-      return addMonths(date, v);
-    default:
-      return addWeeks(date, v);
-  }
-};
-
-const buildIntervalDateKeys = function (start, limit, value, unit) {
-  const keys = new Set();
-  let cursor = start;
-  // safety cap so a bad value/unit combo can't spin forever
-  let guard = 0;
-
-  while (cursor <= limit && guard < 1000) {
-    keys.add(format(cursor, "yyyy-MM-dd"));
-    cursor = addInterval(cursor, value, unit);
-    guard++;
-  }
-
-  return keys;
 };
 
 const parseDateInput = function (value) {
@@ -236,6 +206,13 @@ const restoreSavedState = function (saved, defaults) {
   return {
     count: restoreCount(saved.count, defaults.count),
     start: parseDateInput(saved.start) || defaults.start,
+    // calendars saved before the interval had its own date repeated
+    // from the start date
+    //
+    intervalFrom:
+      parseDateInput(saved.intervalFrom) ||
+      parseDateInput(saved.start) ||
+      defaults.start,
     intervalsEnabled: saved.intervalsEnabled ?? false,
     intervalValue: saved.intervalValue ?? defaults.intervalValue,
     intervalUnit: saved.intervalUnit || defaults.intervalUnit,
@@ -277,6 +254,7 @@ const sharedToInitialState = function (shared, defaults) {
     intervalUnit: defaults.intervalUnit,
     ...shared,
     start: shared.start || defaults.start,
+    intervalFrom: shared.intervalFrom || shared.start || defaults.start,
     activeTool: "none",
   };
 };
@@ -304,6 +282,7 @@ export default function CalApp(props) {
 
   let [count, setCount] = useState(initial.count);
   let [start, setStart] = useState(initial.start);
+  let [intervalFrom, setIntervalFrom] = useState(initial.intervalFrom);
   let [intervalsEnabled, setIntervalsEnabled] = useState(
     initial.intervalsEnabled,
   );
@@ -331,6 +310,9 @@ export default function CalApp(props) {
 
   const startTime = start.getTime();
   const startKey = format(start, "yyyy-MM-dd");
+  const startMonthKey = format(start, "yyyy-MM");
+  const intervalFromTime = intervalFrom.getTime();
+  const intervalFromKey = format(intervalFrom, "yyyy-MM-dd");
   const intervalStep = normaliseIntervalValue(intervalValue);
 
   // While a shared calendar is open, only display preferences are saved,
@@ -346,6 +328,7 @@ export default function CalApp(props) {
       saveSettings({
         count,
         start: startKey,
+        intervalFrom: intervalFromKey,
         intervalsEnabled,
         intervalValue,
         intervalUnit,
@@ -367,6 +350,7 @@ export default function CalApp(props) {
       count,
       activeTool,
       startKey,
+      intervalFromKey,
       intervalsEnabled,
       intervalValue,
       intervalUnit,
@@ -406,6 +390,7 @@ export default function CalApp(props) {
     const object = stateToShareObject(
       {
         startKey,
+        intervalFromKey,
         count,
         marks,
         notes,
@@ -432,12 +417,21 @@ export default function CalApp(props) {
     setCount(Number(evt.target.value));
   };
 
+  // Half-typed or cleared values are ignored rather than replaced, so a
+  // browser that shows these inputs as plain text can still be typed in.
+  //
   const handleStartChange = function (evt) {
-    setStart(parseDateInput(evt.target.value) || new Date());
+    const month = parseDateInput(`${evt.target.value}-01`);
+    if (month) setStart(month);
   };
 
-  const handleStartToday = function () {
-    setStart(new Date());
+  const handleStartThisMonth = function () {
+    setStart(startOfMonth(new Date()));
+  };
+
+  const handleIntervalFromChange = function (evt) {
+    const date = parseDateInput(evt.target.value);
+    if (date) setIntervalFrom(date);
   };
 
   const handleIntervalsToggle = function (evt) {
@@ -485,6 +479,7 @@ export default function CalApp(props) {
   const resetSettings = function () {
     setCount(defaults.count);
     setStart(defaults.start);
+    setIntervalFrom(defaults.start);
     setIntervalsEnabled(false);
     setIntervalValue(defaults.intervalValue);
     setIntervalUnit(defaults.intervalUnit);
@@ -586,15 +581,24 @@ export default function CalApp(props) {
   const intervalDateKeys = useMemo(
     function () {
       if (!intervalsEnabled) return NO_DATES;
-      const rangeEnd = endOfMonth(addMonths(startOfMonth(startTime), count));
+      const rangeStart = startOfMonth(startTime);
+      const rangeEnd = endOfMonth(addMonths(rangeStart, count));
       return buildIntervalDateKeys(
-        new Date(startTime),
+        new Date(intervalFromTime),
+        rangeStart,
         rangeEnd,
         intervalStep,
         intervalUnit,
       );
     },
-    [intervalsEnabled, startTime, count, intervalStep, intervalUnit],
+    [
+      intervalsEnabled,
+      intervalFromTime,
+      startTime,
+      count,
+      intervalStep,
+      intervalUnit,
+    ],
   );
 
   const handleRangeSelect = useCallback(
@@ -784,19 +788,19 @@ export default function CalApp(props) {
                 <label htmlFor="cal-start-date">Starting</label>
                 <input
                   id="cal-start-date"
-                  type="date"
+                  type="month"
                   name="cal-start-date"
-                  value={startKey}
+                  value={startMonthKey}
                   onChange={handleStartChange}
                 />
                 <button
                   type="button"
                   className="link-button"
-                  aria-label="Set start date to today"
-                  disabled={startKey === todayKey}
-                  onClick={handleStartToday}
+                  aria-label="Start at this month"
+                  disabled={startMonthKey === todayKey.slice(0, 7)}
+                  onClick={handleStartThisMonth}
                 >
-                  Today
+                  This month
                 </button>
               </div>
               <label className="toggle">
@@ -843,8 +847,19 @@ export default function CalApp(props) {
                   </select>
                 </div>
               </div>
+              <div className="field">
+                <label htmlFor="cal-interval-from">from</label>
+                <input
+                  id="cal-interval-from"
+                  type="date"
+                  name="cal-interval-from"
+                  value={intervalFromKey}
+                  disabled={!intervalsEnabled}
+                  onChange={handleIntervalFromChange}
+                />
+              </div>
               <span className="field-note">
-                from the start date, highlighted in indigo
+                with {PAST_INTERVALS} before it, highlighted in indigo
               </span>
             </div>
           </div>
@@ -942,40 +957,6 @@ export default function CalApp(props) {
         {months}
       </section>
 
-      {(!showLegend || !showNotes || !showZones) && (
-        <div className="section-toggles">
-          {!showLegend && (
-            <button
-              type="button"
-              className="note-button"
-              onClick={() => setShowLegend(true)}
-            >
-              {legendCount ? "Show legend" : "Add legend"}
-            </button>
-          )}
-          {!showNotes && (
-            <button
-              type="button"
-              className="note-button"
-              onClick={() => setShowNotes(true)}
-            >
-              {notes.length ? `Show notes (${notes.length})` : "Add notes"}
-            </button>
-          )}
-          {!showZones && (
-            <button
-              type="button"
-              className="note-button"
-              onClick={() => setShowZones(true)}
-            >
-              {zones.length
-                ? `Show time zones (${zones.length})`
-                : "Add time zones"}
-            </button>
-          )}
-        </div>
-      )}
-
       {showLegend && (
         <Legend
           colours={usedColours}
@@ -1011,6 +992,40 @@ export default function CalApp(props) {
           onDelete={handleZoneDelete}
           onHide={() => setShowZones(false)}
         />
+      )}
+
+      {(!showLegend || !showNotes || !showZones) && (
+        <div className="section-toggles">
+          {!showLegend && (
+            <button
+              type="button"
+              className="note-button"
+              onClick={() => setShowLegend(true)}
+            >
+              {legendCount ? "Show legend" : "Add legend"}
+            </button>
+          )}
+          {!showNotes && (
+            <button
+              type="button"
+              className="note-button"
+              onClick={() => setShowNotes(true)}
+            >
+              {notes.length ? `Show notes (${notes.length})` : "Add notes"}
+            </button>
+          )}
+          {!showZones && (
+            <button
+              type="button"
+              className="note-button"
+              onClick={() => setShowZones(true)}
+            >
+              {zones.length
+                ? `Show time zones (${zones.length})`
+                : "Add time zones"}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

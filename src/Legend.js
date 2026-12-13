@@ -5,8 +5,12 @@ function LegendRow(props) {
 
   return (
     <li className="legend-row">
-      <span className={`legend-swatch ${swatchClass}`} aria-hidden="true" />
-      <span className="legend-name">{name}</span>
+      <span
+        className={`legend-swatch ${swatchClass}`}
+        role="img"
+        aria-label={name}
+        title={name}
+      />
       {children}
     </li>
   );
@@ -21,7 +25,7 @@ function EditableRow(props) {
         type="text"
         className="legend-input"
         aria-label={`What ${name.toLowerCase()} means`}
-        placeholder="Add meaning"
+        placeholder={`${name}: add meaning`}
         maxLength={MAX_LABEL_LENGTH}
         value={labels[id] || ""}
         title={labels[id] || undefined}
@@ -83,7 +87,7 @@ export default function Legend(props) {
         )}
         {showToday && (
           <LegendRow swatchClass="legend-swatch-today" name="Today">
-            <span className="legend-fixed">Orange ring</span>
+            <span className="legend-fixed">Today</span>
           </LegendRow>
         )}
       </ul>

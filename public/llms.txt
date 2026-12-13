@@ -27,7 +27,8 @@ Every parameter is optional. Unknown parameters are ignored.
 | `legend.<name>`  | What a colour means. `<name>` is a colour or `mute`.        | `legend.red=Trip`, `legend.mute=Away`    |
 | `note`           | A note on a date: `yyyy-MM-dd~text`, at most 200 characters (longer notes are cut). Repeat the parameter for more notes. | `note=2027-01-12~Flight+to+Sydney` |
 | `tz`             | A time zone change: `yyyy-MM-dd~From~To`, where the date is the first day in the new zone and the zones are IANA names (`Europe/London`, `Pacific/Auckland`). Repeat for each change. Shows a bar between that day and the one before. | `tz=2026-12-21~Asia/Hong_Kong~Pacific/Auckland` |
-| `every`          | Highlight a repeating date from `start`: a number plus `d`, `w` or `m` (days, weeks, months). | `every=8w`          |
+| `every`          | Highlight a repeating date: a number plus `d`, `w` or `m` (days, weeks, months). | `every=8w`          |
+| `from`           | The first date of the `every` repeat, `yyyy-MM-dd`. Defaults to `start`. | `from=2027-01-05`        |
 | `today`          | `1` to ring today's date.                                    | `today=1`                                |
 
 If `start` is missing, the calendar starts at the month of the earliest date given. If `months` is missing, it runs to the month of the latest date given.
@@ -68,6 +69,7 @@ For a lot of data, put JSON in the fragment instead: `#data=` followed by the UR
   "notes": [{ "date": "2027-01-12", "text": "Flight to Sydney 08:40" }],
   "zones": [{ "date": "2027-01-13", "from": "Europe/London", "to": "Australia/Sydney" }],
   "every": "8w",
+  "from": "2027-01-05",
   "today": true
 }
 ```

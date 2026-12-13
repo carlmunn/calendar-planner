@@ -9,6 +9,13 @@ const root = createRoot(rootElement);
 
 console.clear();
 
+// ?preset=<name> loads a test calendar in development (see debugPresets.js);
+// the check lets production builds drop the module
+//
+if (process.env.NODE_ENV === "development") {
+  require("./debugPresets").applyDebugPreset();
+}
+
 const dateStart = new Date();
 const oneMonthAgo = new Date(dateStart);
 oneMonthAgo.setMonth(dateStart.getMonth() - 1);

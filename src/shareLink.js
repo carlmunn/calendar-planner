@@ -24,7 +24,7 @@ import { canCompress, compressText } from "./linkCompression";
 //     notes: [{ date: "2027-01-12", text: "Flight" }],
 //     legend: { red: "Travel", mute: "Away" },
 //     zones: [{ date: "2027-01-12", from: "Europe/London", to: "Asia/Tokyo" }],
-//     every: "8w", today: true
+//     every: "8w", from: "2027-01-05", today: true
 //   }
 //
 
@@ -34,7 +34,16 @@ const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_RANGE_DAYS = 3 * 366;
 const EVERY_PATTERN = /^(\d+)\s*(d|w|m|days?|weeks?|months?)$/i;
 const UNIT_NAMES = { d: "days", w: "weeks", m: "months" };
-const QUERY_KEYS = ["start", "months", "mute", "note", "tz", "every", "today"];
+const QUERY_KEYS = [
+  "start",
+  "months",
+  "mute",
+  "note",
+  "tz",
+  "every",
+  "from",
+  "today",
+];
 // past this many characters a readable link gets unwieldy, so the
 // share link switches to a compressed (or JSON) form instead
 //
@@ -182,7 +191,7 @@ const queryToShareObject = function (params, colourIds, problems) {
       if (note) object.notes.push(note);
     }
   });
-  ["start", "months", "every", "today"].forEach((key) => {
+  ["start", "months", "every", "from", "today"].forEach((key) => {
     if (params.has(key)) object[key] = params.get(key);
   });
   if (params.has("mute")) object.mute = params.getAll("mute").flatMap(toList);
@@ -362,6 +371,13 @@ export const shareObjectToState = function (object, options) {
     state.intervalValue = interval.value;
     state.intervalUnit = interval.unit;
   }
+  // without from, the interval repeats from the start date, as links
+  // made before it existed did
+  //
+  if (object.from !== undefined) {
+    if (isDateKey(object.from)) state.intervalFrom = parseISO(object.from);
+    else problems.push(`Not an interval date: "${object.from}"`);
+  }
   return { state, problems };
 };
 
@@ -413,6 +429,7 @@ export const stateToShareObject = function (state, colourIds) {
   if (Object.keys(legend).length) object.legend = legend;
   if (state.intervalsEnabled) {
     object.every = `${state.intervalStep}${UNIT_LETTERS[state.intervalUnit]}`;
+    object.from = state.intervalFromKey;
   }
   if (state.showToday) object.today = true;
   return object;
@@ -438,6 +455,7 @@ export const shareObjectToQuery = function (object) {
     ]),
     ["mute", object.mute && object.mute.join(",")],
     ["every", object.every],
+    ["from", object.from],
     ["today", object.today && "1"],
     ...Object.entries(object.legend || {}).map(([id, text]) => [
       `legend.${id}`,
