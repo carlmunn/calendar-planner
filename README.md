@@ -6,17 +6,17 @@ A small React app for planning across several months at once. Colour-code dates,
 
 Most calendar apps show one month at a time and hide everything inside events. This one lays out several months side by side so you can see the shape of a period at a glance: a trip, a roster, school terms, days away, or something that repeats every 8 weeks. A whole calendar also fits in a link, so an AI agent can turn a plain description into a calendar a person can read (see [Links and AI agents](#links-and-ai-agents)).
 
-![Calendar planner in dark mode, showing two months, the settings panel and the Add legend and Add notes buttons](docs/screenshot.png)
+![Calendar planner in dark mode: the settings panel with an 8-week interval, then November to February with coloured dates, muted days, today ringed and a time zone change](docs/screenshot.png)
 
 ## Features
 
-- **Multi-month view.** Show 1 to 24 months from any start date. Weeks start on Monday.
+- **Multi-month view.** Show 1 to 24 months from any start month. Weeks start on Monday.
 - **Colour marking.** Pick a colour and click a date, or drag across a range. Seven colours, chosen to be easy to tell apart, with readable text on every fill.
 - **Mute.** Grey out dates that aren't relevant or available. A single click mutes any date. Dragging across a range, and "Mute past dates", only mute dates with no colour or interval, so marked days stay visible.
 - **Erase.** Remove colours from dates by clicking or dragging. Muted dates stay muted.
-- **Intervals.** Highlight a repeating date, e.g. every 8 weeks, from the start date. Off by default.
+- **Intervals.** Highlight a repeating date, e.g. every 8 weeks from a date you choose, plus the 3 repeats before it. Off by default.
 - **Highlight today.** An orange ring on today's date. Off by default.
-- **Legend.** Hidden until you click "Add legend". Lists the colours you have used so you can note what each one means (e.g. red = travel).
+- **Legend.** Hidden until you click "Add legend". A compact list of the colours you have used, each with what it means (e.g. red = travel), small enough to fit in a screenshot of the calendar.
 - **Notes.** Hidden until you click "Add notes". Add, edit and delete notes on specific dates. Dates with a note show a dot. Hovering a date, or clicking it when no marking tool is selected, shows its notes, colour meaning and any time zone change in a popup.
 - **Time zones.** Hidden until you click "Add time zones". Record the day you arrive in a new time zone (e.g. Hong Kong → Auckland). A small bar marks the change between that day and the one before, and hovering the day shows the zones and the clock shift (+5 h), allowing for daylight saving.
 - **Reset.** Clear colours, muted dates, notes, legend labels or settings, in any combination.
@@ -41,13 +41,15 @@ The app runs at http://localhost:3000.
 | ------------ | ------------------------------------ |
 | `pnpm start` | Development server with live reload  |
 | `pnpm build` | Production build in `build/`         |
-| `pnpm test`  | Unit tests (marks and link format)   |
+| `pnpm test`  | Unit tests (marks, intervals, links) |
+
+In development, add `?preset=<name>` to the address to load a test calendar: `empty`, `legend`, `intervals` or `full`. `?preset=restore` puts back the calendar you had before. See `src/debugPresets.js`.
 
 The project also runs on CodeSandbox, imported from this repository.
 
 ## How to use it
 
-1. Set the number of months and the start date.
+1. Set the number of months and the starting month. Tick **Repeat every** to highlight an interval from a date.
 2. Under **Mark dates**, pick a colour, **Mute** or **Erase**, then click or drag across dates. Pick **Off** when you're done.
 3. Open **Add legend** to name your colours, and **Add notes** to write notes against dates.
 
@@ -82,6 +84,8 @@ src/
   About.js          "Why this exists" panel
   SharedBanner.js   banner shown when a calendar is opened from a link
   marks.js          colour/mute logic for clicks, ranges and "Mute past dates"
+  intervals.js      repeating interval dates
+  debugPresets.js   dev-only ?preset= test calendars
   shareLink.js      reading and writing calendar links
   linkCompression.js  compressed #z= links (browser CompressionStream)
   TimeZones.js      time zone changes panel
