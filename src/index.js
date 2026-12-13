@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import CalApp from "./CalApp";
+import { readCompressedHash } from "./linkCompression";
 
 const rootElement = document.getElementById("root");
 const root = createRoot(rootElement);
@@ -12,8 +13,22 @@ const dateStart = new Date();
 const oneMonthAgo = new Date(dateStart);
 oneMonthAgo.setMonth(dateStart.getMonth() - 1);
 
-root.render(
-  <StrictMode>
-    <CalApp start={oneMonthAgo} count={1} />
-  </StrictMode>,
-);
+// a compressed link (#z=) is inflated before the first render, so the
+// app can read every kind of link synchronously
+//
+readCompressedHash(window.location.hash)
+  .catch(() => ({ error: "The link couldn't be read" }))
+  .then((inflatedLink) =>
+    root.render(
+      <StrictMode>
+        <CalApp start={oneMonthAgo} count={1} inflatedLink={inflatedLink} />
+      </StrictMode>,
+    ),
+  );
+
+// Pasting another #z= or #data= link into this tab only changes the hash,
+// which doesn't reload the page, so reload to open it
+//
+window.addEventListener("hashchange", function () {
+  if (/[#&](z|data)=/.test(window.location.hash)) window.location.reload();
+});

@@ -17,7 +17,8 @@ Most calendar apps show one month at a time and hide everything inside events. T
 - **Intervals.** Highlight a repeating date, e.g. every 8 weeks, from the start date. Off by default.
 - **Highlight today.** An orange ring on today's date. Off by default.
 - **Legend.** Hidden until you click "Add legend". Lists the colours you have used so you can note what each one means (e.g. red = travel).
-- **Notes.** Hidden until you click "Add notes". Add, edit and delete notes on specific dates. Dates with a note show a dot. On desktop, hovering the date shows the note.
+- **Notes.** Hidden until you click "Add notes". Add, edit and delete notes on specific dates. Dates with a note show a dot. Hovering a date, or clicking it when no marking tool is selected, shows its notes, colour meaning and any time zone change in a popup.
+- **Time zones.** Hidden until you click "Add time zones". Record the day you arrive in a new time zone (e.g. Hong Kong → Auckland). A small bar marks the change between that day and the one before, and hovering the day shows the zones and the clock shift (+5 h), allowing for daylight saving.
 - **Reset.** Clear colours, muted dates, notes, legend labels or settings, in any combination.
 - **Hide settings.** Collapse the settings panel to a single bar when you just want to look at the calendar.
 - **Share by link.** "Copy link" puts the whole calendar in a URL. Opening it doesn't touch the viewer's own saved calendar unless they choose "Keep this".
@@ -54,7 +55,7 @@ Keyboard users can tab to a date while a tool is selected and press Enter or Spa
 
 ## Links and AI agents
 
-A calendar can be passed in the URL, either as readable query parameters or as JSON in `#data=`:
+A calendar can be passed in the URL as readable query parameters, as JSON in `#data=`, or compressed in `#z=`. "Copy link" keeps links short: dates after the first in a list only repeat what changed (`2026-12-03..04,08`), and it switches to the compressed form when that is at least 20% shorter. Notes are limited to 200 characters.
 
 ```
 /calendar-planner/?start=2027-01-01&months=2&red=2027-01-10..2027-01-20&mute=2027-01-01..2027-01-05&legend.red=Trip&note=2027-01-12~Flight+to+Sydney
@@ -82,6 +83,9 @@ src/
   SharedBanner.js   banner shown when a calendar is opened from a link
   marks.js          colour/mute logic for clicks, ranges and "Mute past dates"
   shareLink.js      reading and writing calendar links
+  linkCompression.js  compressed #z= links (browser CompressionStream)
+  TimeZones.js      time zone changes panel
+  zoneChanges.js    time zone offsets and labels (browser Intl API)
   Version.js        version line in About (reads the generated src/version.json)
   Month.js          one month as a table of day buttons
   Legend.js         colour legend

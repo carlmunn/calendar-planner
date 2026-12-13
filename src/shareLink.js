@@ -1,5 +1,7 @@
 import {
   addDays,
+  addMonths,
+  addYears,
   differenceInCalendarMonths,
   format,
   isValid,
@@ -8,9 +10,12 @@ import {
 } from "date-fns";
 
 import { buildMark, dateKeysBetween, setMarkForDate } from "./marks";
+import { isZoneChange } from "./zoneChanges";
+import { canCompress, compressText } from "./linkCompression";
 
 // A shared calendar has one shape, the "share object", whether it comes
-// from readable query params or from JSON in #data= (see public/llms.txt):
+// from readable query params, JSON in #data=, or compressed JSON in #z=
+// (see public/llms.txt):
 //
 //   {
 //     start: "2027-01-01", months: 6,
@@ -18,6 +23,7 @@ import { buildMark, dateKeysBetween, setMarkForDate } from "./marks";
 //     mute: ["2027-02-01..2027-02-07"],
 //     notes: [{ date: "2027-01-12", text: "Flight" }],
 //     legend: { red: "Travel", mute: "Away" },
+//     zones: [{ date: "2027-01-12", from: "Europe/London", to: "Asia/Tokyo" }],
 //     every: "8w", today: true
 //   }
 //
@@ -28,11 +34,18 @@ const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_RANGE_DAYS = 3 * 366;
 const EVERY_PATTERN = /^(\d+)\s*(d|w|m|days?|weeks?|months?)$/i;
 const UNIT_NAMES = { d: "days", w: "weeks", m: "months" };
-const QUERY_KEYS = ["start", "months", "mute", "note", "every", "today"];
+const QUERY_KEYS = ["start", "months", "mute", "note", "tz", "every", "today"];
 // past this many characters a readable link gets unwieldy, so the
-// share link switches to #data= JSON instead
+// share link switches to a compressed (or JSON) form instead
 //
 const MAX_QUERY_LENGTH = 1800;
+// a compressed link is only used when it saves at least this much,
+// because the readable form can be checked and edited by eye
+//
+const MIN_COMPRESSION_SAVING = 0.2;
+// keeps each note to a line or two, and links short
+//
+export const NOTE_MAX_LENGTH = 200;
 
 const isDateKey = function (value) {
   return (
@@ -48,8 +61,45 @@ const toList = function (value) {
   return [];
 };
 
-const expandDateItem = function (item, problems) {
-  const [from, to = from] = item.trim().split("..");
+// After the first full date in a list, a date can leave out what it
+// shares with the one before: "2026-12-03..04,08,01-02" is 3 to 4 Dec,
+// 8 Dec and 2 Jan of the same year. The end of a range is read against
+// its start.
+//
+const resolveDate = function (token, context) {
+  const text = token.trim();
+  if (DATE_PATTERN.test(text)) return text;
+  if (!context) return null;
+  if (/^\d{2}-\d{2}$/.test(text)) return `${context.slice(0, 4)}-${text}`;
+  if (/^\d{1,2}$/.test(text)) {
+    return `${context.slice(0, 7)}-${text.padStart(2, "0")}`;
+  }
+  return null;
+};
+
+const shortenDate = function (key, context) {
+  if (!context || key.slice(0, 4) !== context.slice(0, 4)) return key;
+  if (key.slice(0, 7) !== context.slice(0, 7)) return key.slice(5);
+  return key.slice(8);
+};
+
+// A shortened range end is never meant to come before its start, so
+// "2026-12-30..01-02" runs into the next year and "2026-01-31..02" into
+// the next month, rather than becoming a long backwards range.
+//
+const resolveRangeEnd = function (token, from) {
+  const to = resolveDate(token, from);
+  if (!to || to >= from || DATE_PATTERN.test(token.trim())) return to;
+  const rolled = token.trim().includes("-")
+    ? addYears(parseISO(to), 1)
+    : addMonths(parseISO(to), 1);
+  return format(rolled, "yyyy-MM-dd");
+};
+
+const expandDateItem = function (item, context, problems) {
+  const [fromToken, toToken = fromToken] = item.trim().split("..");
+  const from = resolveDate(fromToken, context);
+  const to = from && resolveRangeEnd(toToken, from);
   if (!isDateKey(from) || !isDateKey(to)) {
     problems.push(`Not a date or range: "${item}"`);
     return [];
@@ -63,9 +113,14 @@ const expandDateItem = function (item, problems) {
 };
 
 const expandDateList = function (value, problems) {
+  let context = null;
   return toList(value)
     .filter((item) => item.trim())
-    .flatMap((item) => expandDateItem(item, problems));
+    .flatMap((item) => {
+      const keys = expandDateItem(item, context, problems);
+      if (keys.length) context = keys[keys.length - 1];
+      return keys;
+    });
 };
 
 const parseEvery = function (value, problems) {
@@ -79,6 +134,8 @@ const parseEvery = function (value, problems) {
 };
 
 const parseNoteParam = function (value, problems) {
+  // note text may itself contain "~", so only the first one splits
+  //
   const split = value.indexOf("~");
   const date = value.slice(0, split);
   const text = value.slice(split + 1).trim();
@@ -89,12 +146,26 @@ const parseNoteParam = function (value, problems) {
   return { date, text };
 };
 
+// "2027-01-12~Europe/London~Asia/Tokyo"; the older "date~From>To" form
+// is still read, though ">" has to be escaped as %3E in a URL
+//
+const parseZoneParam = function (value, problems) {
+  const [date, first = "", second] = value.split("~");
+  const [from, to] = second === undefined ? first.split(">") : [first, second];
+  const change = { date, from: from?.trim(), to: to?.trim() };
+  if (!isZoneChange(change)) {
+    problems.push(`Not a time zone change: "${value}" (use date~From~To)`);
+    return null;
+  }
+  return change;
+};
+
 const isTrue = function (value) {
   return value === true || ["1", "true", "yes", "on"].includes(String(value));
 };
 
 const queryToShareObject = function (params, colourIds, problems) {
-  const object = { colours: {}, legend: {}, notes: [] };
+  const object = { colours: {}, legend: {}, notes: [], zones: [] };
   params.forEach((value, key) => {
     // a repeated colour or mute adds to the earlier dates
     //
@@ -102,6 +173,10 @@ const queryToShareObject = function (params, colourIds, problems) {
       object.colours[key] = [...toList(object.colours[key]), ...toList(value)];
     }
     if (key.startsWith("legend.")) object.legend[key.slice(7)] = value;
+    if (key === "tz") {
+      const change = parseZoneParam(value, problems);
+      if (change) object.zones.push(change);
+    }
     if (key === "note") {
       const note = parseNoteParam(value, problems);
       if (note) object.notes.push(note);
@@ -135,14 +210,19 @@ const hasShareParams = function (params, colourIds) {
   );
 };
 
-// Finds a share object in the page address: #data= or ?data= JSON first,
-// then readable query params. Returns null when the address has none.
+// Finds a share object in the page address: compressed #z= (already
+// inflated by readCompressedHash and passed in), then #data= or ?data=
+// JSON, then readable query params. Returns null when there is none.
 //
-export const readShareObject = function (search, hash, colourIds) {
+export const readShareObject = function (search, hash, colourIds, inflated) {
   const problems = [];
+  if (inflated?.error) return { object: {}, problems: [inflated.error] };
   const hashParams = new URLSearchParams(hash.replace(/^#/, ""));
+  if (hashParams.has("z") && !inflated) {
+    return { object: {}, problems: ["The compressed link wasn't decoded"] };
+  }
   const params = new URLSearchParams(search);
-  const json = hashParams.get("data") ?? params.get("data");
+  const json = inflated?.json ?? hashParams.get("data") ?? params.get("data");
 
   if (json !== null) {
     return { object: jsonToShareObject(json, problems) || {}, problems };
@@ -181,10 +261,35 @@ const buildNotes = function (object, problems, makeId) {
       if (!ok) problems.push(`Not a note: ${JSON.stringify(note)}`);
       return ok;
     })
-    .map((note) => ({
+    .map((note) => {
+      const text = String(note.text).trim();
+      if (text.length > NOTE_MAX_LENGTH) {
+        problems.push(
+          `Note on ${note.date} cut to ${NOTE_MAX_LENGTH} characters`,
+        );
+      }
+      return {
+        id: makeId(),
+        date: note.date,
+        text: text.slice(0, NOTE_MAX_LENGTH),
+      };
+    });
+};
+
+const buildZones = function (object, problems, makeId) {
+  if (!Array.isArray(object.zones)) return [];
+  return object.zones
+    .filter((change) => {
+      const ok = isZoneChange(change);
+      if (!ok)
+        problems.push(`Not a time zone change: ${JSON.stringify(change)}`);
+      return ok;
+    })
+    .map((change) => ({
       id: makeId(),
-      date: note.date,
-      text: String(note.text).trim(),
+      date: change.date,
+      from: change.from,
+      to: change.to,
     }));
 };
 
@@ -226,8 +331,13 @@ export const shareObjectToState = function (object, options) {
   const problems = [];
   const marks = buildMarks(object, colourIds, problems);
   const notes = buildNotes(object, problems, makeId);
+  const zones = buildZones(object, problems, makeId);
   const legend = buildLegend(object, legendIds);
-  const dateKeys = [...Object.keys(marks), ...notes.map((note) => note.date)];
+  const dateKeys = [
+    ...Object.keys(marks),
+    ...notes.map((note) => note.date),
+    ...zones.map((change) => change.date),
+  ];
   const { start, count } = buildRange(object, dateKeys, maxMonths, problems);
   const interval =
     object.every !== undefined ? parseEvery(object.every, problems) : null;
@@ -240,6 +350,11 @@ export const shareObjectToState = function (object, options) {
     showToday: isTrue(object.today),
     intervalsEnabled: !!interval,
     showNotes: notes.length > 0,
+    zones,
+    // the bars on the calendar already show the changes, so the panel
+    // stays behind its "Show time zones" button
+    //
+    showZones: false,
     showLegend: Object.keys(legend).length > 0,
   };
   if (start) state.start = start;
@@ -250,7 +365,8 @@ export const shareObjectToState = function (object, options) {
   return { state, problems };
 };
 
-// Joins sorted date keys into "a..b" runs of consecutive days.
+// Joins sorted date keys into "a..b" runs of consecutive days, each
+// written as short as resolveDate can read back.
 //
 const compressDateKeys = function (keys) {
   const sorted = [...keys].sort();
@@ -261,9 +377,13 @@ const compressDateKeys = function (keys) {
     if (run && next === key) run.to = key;
     else runs.push({ from: key, to: key });
   });
-  return runs.map((run) =>
-    run.from === run.to ? run.from : `${run.from}..${run.to}`,
-  );
+  let context = null;
+  return runs.map((run) => {
+    const from = shortenDate(run.from, context);
+    const to = shortenDate(run.to, run.from);
+    context = run.to;
+    return run.from === run.to ? from : `${from}..${to}`;
+  });
 };
 
 const keysWhere = function (marks, test) {
@@ -273,7 +393,7 @@ const keysWhere = function (marks, test) {
 const UNIT_LETTERS = { days: "d", weeks: "w", months: "m" };
 
 export const stateToShareObject = function (state, colourIds) {
-  const { marks, notes, legend } = state;
+  const { marks, notes, legend, zones = [] } = state;
   const object = { start: state.startKey, months: state.count };
 
   const colours = colourIds.reduce((acc, colour) => {
@@ -287,6 +407,9 @@ export const stateToShareObject = function (state, colourIds) {
   if (notes.length) {
     object.notes = notes.map((note) => ({ date: note.date, text: note.text }));
   }
+  if (zones.length) {
+    object.zones = zones.map(({ date, from, to }) => ({ date, from, to }));
+  }
   if (Object.keys(legend).length) object.legend = legend;
   if (state.intervalsEnabled) {
     object.every = `${state.intervalStep}${UNIT_LETTERS[state.intervalUnit]}`;
@@ -295,11 +418,14 @@ export const stateToShareObject = function (state, colourIds) {
   return object;
 };
 
-// encodeURIComponent, but leaves "," "." "~" readable and uses "+" for
+// encodeURIComponent, but leaves "," "/" "." "~" readable and uses "+" for
 // spaces, which URLSearchParams reads back the same way
 //
 const encodeValue = function (value) {
-  return encodeURIComponent(value).replace(/%2C/g, ",").replace(/%20/g, "+");
+  return encodeURIComponent(value)
+    .replace(/%2C/g, ",")
+    .replace(/%2F/g, "/")
+    .replace(/%20/g, "+");
 };
 
 export const shareObjectToQuery = function (object) {
@@ -317,6 +443,10 @@ export const shareObjectToQuery = function (object) {
       `legend.${id}`,
       text,
     ]),
+    ...(object.zones || []).map((change) => [
+      "tz",
+      `${change.date}~${change.from}~${change.to}`,
+    ]),
     ...(object.notes || []).map((note) => [
       "note",
       `${note.date}~${note.text}`,
@@ -330,8 +460,19 @@ export const shareObjectToQuery = function (object) {
     .join("&");
 };
 
-export const buildShareUrl = function (baseUrl, object) {
-  const query = shareObjectToQuery(object);
-  if (query.length <= MAX_QUERY_LENGTH) return `${baseUrl}?${query}`;
+// The readable link unless a compressed one is clearly shorter, or the
+// readable one is too long; #data= JSON when compression isn't available.
+//
+export const buildShareUrl = async function (baseUrl, object) {
+  const readable = `${baseUrl}?${shareObjectToQuery(object)}`;
+  const tooLong = readable.length - baseUrl.length > MAX_QUERY_LENGTH;
+
+  if (canCompress()) {
+    const compressed = `${baseUrl}#z=${await compressText(JSON.stringify(object))}`;
+    const saving = 1 - compressed.length / readable.length;
+    if (tooLong || saving >= MIN_COMPRESSION_SAVING) return compressed;
+    return readable;
+  }
+  if (!tooLong) return readable;
   return `${baseUrl}#data=${encodeURIComponent(JSON.stringify(object))}`;
 };

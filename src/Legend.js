@@ -24,6 +24,7 @@ function EditableRow(props) {
         placeholder="Add meaning"
         maxLength={MAX_LABEL_LENGTH}
         value={labels[id] || ""}
+        title={labels[id] || undefined}
         onChange={(evt) => onLabelChange(id, evt.target.value)}
       />
     </LegendRow>

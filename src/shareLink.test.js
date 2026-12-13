@@ -1,5 +1,6 @@
 import { format } from "date-fns";
 
+import { readCompressedHash } from "./linkCompression";
 import {
   readShareObject,
   shareObjectToState,
@@ -93,6 +94,75 @@ describe("reading a link", () => {
     expect(problems).toHaveLength(3);
   });
 
+  test("reads time zone changes", () => {
+    const { state, problems } = parse(
+      "?tz=2026-12-21~Asia/Hong_Kong~Pacific/Auckland" +
+        "&tz=2026-12-20~Europe/London~Asia/Hong_Kong&tz=2026-12-22~Mars/Base~UTC",
+    );
+    expect(problems).toHaveLength(1);
+    expect(state.zones.map(({ date, from, to }) => [date, from, to])).toEqual([
+      ["2026-12-21", "Asia/Hong_Kong", "Pacific/Auckland"],
+      ["2026-12-20", "Europe/London", "Asia/Hong_Kong"],
+    ]);
+    expect(state.showZones).toBe(false);
+    expect(format(state.start, "yyyy-MM-dd")).toBe("2026-12-01");
+  });
+
+  test("reads short dates against the date before", () => {
+    const { state, problems } = parse(
+      "?yellow=2026-12-03..04,08,24..25,30,2027-01-02..03",
+    );
+    expect(problems).toEqual([]);
+    expect(Object.keys(state.marks).sort()).toEqual([
+      "2026-12-03",
+      "2026-12-04",
+      "2026-12-08",
+      "2026-12-24",
+      "2026-12-25",
+      "2026-12-30",
+      "2027-01-02",
+      "2027-01-03",
+    ]);
+  });
+
+  test("a short range end before its start rolls forward", () => {
+    const { state } = parse("?red=2026-12-30..01-02&blue=2026-01-31..02");
+    const keys = Object.keys(state.marks).sort();
+    expect(keys).toEqual([
+      "2026-01-31",
+      "2026-02-01",
+      "2026-02-02",
+      "2026-12-30",
+      "2026-12-31",
+      "2027-01-01",
+      "2027-01-02",
+    ]);
+  });
+
+  test("a short date needs a full date before it", () => {
+    const { problems } = parse("?red=04,2026-12-05");
+    expect(problems).toEqual(['Not a date or range: "04"']);
+  });
+
+  test("still reads the older date~From>To time zone form", () => {
+    const { state } = parse("?tz=2026-12-21~Asia/Hong_Kong%3EPacific/Auckland");
+    expect(state.zones[0]).toMatchObject({ from: "Asia/Hong_Kong" });
+  });
+
+  test("cuts notes over the length limit", () => {
+    const long = "x".repeat(250);
+    const { state, problems } = parse(`?note=2027-01-01~${long}`);
+    expect(state.notes[0].text).toHaveLength(200);
+    expect(problems).toEqual(["Note on 2027-01-01 cut to 200 characters"]);
+  });
+
+  test("reports a damaged #z= link", async () => {
+    const inflated = await readCompressedHash("#z=not-really-deflate");
+    expect(readShareObject("", "#z=x", COLOUR_IDS, inflated).problems).toEqual([
+      "The z= value is damaged or incomplete",
+    ]);
+  });
+
   test("repeated colour and mute params add up", () => {
     const { state } = parse(
       "?red=2027-01-01&red=2027-01-03&mute=2027-01-05&mute=2027-01-06",
@@ -129,45 +199,82 @@ describe("making a link", () => {
     showToday: false,
   };
 
+  test("time zone changes survive a round trip", () => {
+    const zones = [
+      {
+        id: "z",
+        date: "2026-12-21",
+        from: "Asia/Hong_Kong",
+        to: "Pacific/Auckland",
+      },
+    ];
+    const query = shareObjectToQuery(
+      stateToShareObject({ ...state, zones }, COLOUR_IDS),
+    );
+    expect(query).toContain("tz=2026-12-21~Asia/Hong_Kong~Pacific/Auckland");
+    const back = parse(`?${query}`).state.zones;
+    expect(back[0]).toMatchObject({
+      date: "2026-12-21",
+      to: "Pacific/Auckland",
+    });
+  });
+
   test("joins consecutive days into ranges", () => {
     const object = stateToShareObject(state, COLOUR_IDS);
-    expect(object.colours).toEqual({ red: ["2027-01-10..2027-01-12"] });
-    expect(object.mute).toEqual(["2027-01-11", "2027-01-20"]);
+    expect(object.colours).toEqual({ red: ["2027-01-10..12"] });
+    expect(object.mute).toEqual(["2027-01-11", "20"]);
     expect(object.every).toBe("2w");
   });
 
   test("builds a readable query", () => {
     const query = shareObjectToQuery(stateToShareObject(state, COLOUR_IDS));
     expect(query).toBe(
-      "start=2027-01-01&months=2&red=2027-01-10..2027-01-12" +
-        "&mute=2027-01-11,2027-01-20&every=2w&legend.red=Trip" +
+      "start=2027-01-01&months=2&red=2027-01-10..12" +
+        "&mute=2027-01-11,20&every=2w&legend.red=Trip" +
         "&note=2027-01-12~Flight,+8am",
     );
   });
 
-  test("a copied link reads back to the same calendar", () => {
+  test("a copied link reads back to the same calendar", async () => {
     const url = new URL(
-      buildShareUrl("https://x.test/", stateToShareObject(state, COLOUR_IDS)),
+      await buildShareUrl(
+        "https://x.test/",
+        stateToShareObject(state, COLOUR_IDS),
+      ),
     );
-    const { state: back, problems } = parse(url.search, url.hash);
+    const inflated = await readCompressedHash(url.hash);
+    const found = readShareObject(url.search, url.hash, COLOUR_IDS, inflated);
+    const { state: back, problems } = shareObjectToState(found.object, OPTIONS);
     expect(problems).toEqual([]);
     expect(back.marks).toEqual(state.marks);
     expect(back.notes[0].text).toBe("Flight, 8am");
     expect(back.count).toBe(2);
   });
 
-  test("falls back to #data= JSON for long calendars", () => {
+  test("uses a compressed #z= link for long calendars", async () => {
     const notes = Array.from({ length: 80 }, (_, i) => ({
       id: String(i),
       date: "2027-01-01",
       text: `A fairly long note number ${i}`,
     }));
-    const url = buildShareUrl(
+    const url = await buildShareUrl(
       "https://x.test/",
       stateToShareObject({ ...state, notes }, COLOUR_IDS),
     );
-    expect(url).toMatch(/^https:\/\/x\.test\/#data=/);
+    expect(url).toMatch(/^https:\/\/x\.test\/#z=[\w-]+$/);
     const parsed = new URL(url);
-    expect(parse(parsed.search, parsed.hash).state.notes).toHaveLength(80);
+    const inflated = await readCompressedHash(parsed.hash);
+    const found = readShareObject(
+      parsed.search,
+      parsed.hash,
+      COLOUR_IDS,
+      inflated,
+    );
+    const back = shareObjectToState(found.object, OPTIONS).state;
+    expect(back.notes).toHaveLength(80);
+    expect(url.length).toBeLessThan(
+      JSON.stringify(stateToShareObject({ ...state, notes }, COLOUR_IDS))
+        .length,
+    );
   });
 });

@@ -2,6 +2,7 @@
 import Month from "./Month";
 import Legend from "./Legend";
 import Notes from "./Notes";
+import TimeZones from "./TimeZones";
 import ResetMenu from "./ResetMenu";
 import About from "./About";
 import SharedBanner from "./SharedBanner";
@@ -19,6 +20,7 @@ import {
   stateToShareObject,
   buildShareUrl,
 } from "./shareLink";
+import { restoreZoneChanges, groupZoneChangesByDate } from "./zoneChanges";
 import {
   useState,
   useMemo,
@@ -118,10 +120,6 @@ const saveSettings = function (settings) {
 };
 
 const MAX_MONTHS = 24;
-// above this many months the notes list is too far below the calendars
-// to be useful on hover, so notes show as a popup on the cell instead
-//
-const NOTE_POPUP_AFTER_MONTHS = 3;
 const COLOUR_IDS = MARK_COLOURS.map((c) => c.id);
 const KNOWN_TOOLS = ["none", "mute", "erase", ...COLOUR_IDS];
 
@@ -245,6 +243,8 @@ const restoreSavedState = function (saved, defaults) {
     marks: restoreMarks(saved.marks),
     notes: restoreNotes(saved.notes),
     showNotes: saved.showNotes ?? false,
+    zones: restoreZoneChanges(saved.zones, makeNoteId),
+    showZones: saved.showZones ?? false,
     legend: restoreLegend(saved.legend),
     showLegend: saved.showLegend ?? false,
     activeTool: restoreTool(saved.activeTool),
@@ -254,11 +254,12 @@ const restoreSavedState = function (saved, defaults) {
 // Reads a calendar passed in the address (see shareLink.js). Returns null
 // when there is none, so the saved calendar loads as usual.
 //
-const loadShared = function () {
+const loadShared = function (inflated) {
   const found = readShareObject(
     window.location.search,
     window.location.hash,
     COLOUR_IDS,
+    inflated,
   );
   if (!found) return null;
   const { state, problems } = shareObjectToState(found.object, {
@@ -288,7 +289,7 @@ const COPY_STATUS_MS = 2500;
 
 export default function CalApp(props) {
   const [saved] = useState(loadSaved);
-  const [shared] = useState(loadShared);
+  const [shared] = useState(() => loadShared(props.inflatedLink));
   const defaults = {
     count: props.count || 1,
     start: props.start,
@@ -313,10 +314,17 @@ export default function CalApp(props) {
   let [marks, setMarks] = useState(initial.marks);
   let [notes, setNotes] = useState(initial.notes);
   let [showNotes, setShowNotes] = useState(initial.showNotes);
+  let [zones, setZones] = useState(initial.zones || []);
+  let [showZones, setShowZones] = useState(initial.showZones ?? false);
   let [legend, setLegend] = useState(initial.legend);
   let [showLegend, setShowLegend] = useState(initial.showLegend);
   let [activeTool, setActiveTool] = useState(initial.activeTool);
-  let [showSettings, setShowSettings] = useState(saved.showSettings ?? true);
+  // someone opening a shared link has come to read the calendar, so the
+  // settings start hidden; their own show/hide choice is left as it was
+  //
+  let [showSettings, setShowSettings] = useState(
+    shared ? false : (saved.showSettings ?? true),
+  );
   let [showAbout, setShowAbout] = useState(false);
   let [viewingShared, setViewingShared] = useState(!!shared);
   let [copyStatus, setCopyStatus] = useState("");
@@ -332,7 +340,7 @@ export default function CalApp(props) {
     function () {
       const preferences = { theme, showSettings };
       if (viewingShared) {
-        saveSettings({ ...saved, ...preferences });
+        saveSettings({ ...saved, theme });
         return;
       }
       saveSettings({
@@ -346,6 +354,8 @@ export default function CalApp(props) {
         marks,
         notes,
         showNotes,
+        zones,
+        showZones,
         legend,
         showLegend,
         ...preferences,
@@ -364,6 +374,8 @@ export default function CalApp(props) {
       marks,
       notes,
       showNotes,
+      zones,
+      showZones,
       legend,
       showLegend,
       theme,
@@ -397,6 +409,7 @@ export default function CalApp(props) {
         count,
         marks,
         notes,
+        zones,
         legend,
         intervalsEnabled,
         intervalStep,
@@ -407,7 +420,8 @@ export default function CalApp(props) {
     );
     const baseUrl = window.location.origin + window.location.pathname;
     try {
-      await navigator.clipboard.writeText(buildShareUrl(baseUrl, object));
+      const url = await buildShareUrl(baseUrl, object);
+      await navigator.clipboard.writeText(url);
       setCopyStatus("Link copied");
     } catch {
       setCopyStatus("Couldn't copy the link");
@@ -440,6 +454,12 @@ export default function CalApp(props) {
   const handleIntervalUnitChange = function (evt) {
     setIntervalUnit(evt.target.value);
   };
+
+  // picking a marking tool closes any pinned popup so it can't cover dates
+  //
+  useEffect(() => {
+    if (activeTool !== "none") setPinnedDate(null);
+  }, [activeTool]);
 
   const handleToolSelect = function (tool) {
     setActiveTool((current) => (current === tool ? "none" : tool));
@@ -476,6 +496,7 @@ export default function CalApp(props) {
     if (parts.colours) setMarks((current) => clearMarkField(current, "color"));
     if (parts.muted) setMarks((current) => clearMarkField(current, "muted"));
     if (parts.notes) setNotes([]);
+    if (parts.zones) setZones([]);
     if (parts.legend) setLegend({});
     if (parts.settings) resetSettings();
   };
@@ -496,6 +517,16 @@ export default function CalApp(props) {
 
   const notesByDate = useMemo(() => groupNotesByDate(notes), [notes]);
 
+  const handleZoneAdd = function (change) {
+    setZones((current) => [...current, { id: makeNoteId(), ...change }]);
+  };
+
+  const handleZoneDelete = function (id) {
+    setZones((current) => current.filter((change) => change.id !== id));
+  };
+
+  const zonesByDate = useMemo(() => groupZoneChangesByDate(zones), [zones]);
+
   // empty text removes the entry so "Add legend" shows again when cleared
   //
   const handleLegendChange = function (id, text) {
@@ -512,6 +543,31 @@ export default function CalApp(props) {
     return meaning ? `${colour.label}: ${meaning}` : colour.label;
   };
   const [hoveredNoteDate, setHoveredNoteDate] = useState(null);
+  const [pinnedDate, setPinnedDate] = useState(null);
+
+  const handleDayPin = useCallback(
+    (dateKey) =>
+      setPinnedDate((current) => (current === dateKey ? null : dateKey)),
+    [],
+  );
+
+  // a pinned popup closes on Escape or a press anywhere but a day
+  //
+  useEffect(
+    function () {
+      if (!pinnedDate) return;
+      const handleKey = (evt) => evt.key === "Escape" && setPinnedDate(null);
+      const handlePress = (evt) =>
+        !evt.target.closest?.("[data-date]") && setPinnedDate(null);
+      document.addEventListener("keydown", handleKey);
+      document.addEventListener("pointerdown", handlePress);
+      return function () {
+        document.removeEventListener("keydown", handleKey);
+        document.removeEventListener("pointerdown", handlePress);
+      };
+    },
+    [pinnedDate],
+  );
 
   // Dependencies are primitives (timestamps, numbers, strings) so the
   // memo actually hits; Date objects would be new on every render.
@@ -598,6 +654,7 @@ export default function CalApp(props) {
             intervalDateKeys={intervalDateKeys}
             marks={marks}
             notesByDate={notesByDate}
+            zonesByDate={zonesByDate}
             legend={legend}
             onNoteHover={setHoveredNoteDate}
             showToday={showToday}
@@ -605,6 +662,8 @@ export default function CalApp(props) {
             dragFrom={dragFrom}
             dragTo={dragTo}
             onDayKeyActivate={handleDayKeyActivate}
+            pinnedDate={pinnedDate}
+            onDayPin={handleDayPin}
           />
         );
       }),
@@ -613,12 +672,15 @@ export default function CalApp(props) {
       intervalDateKeys,
       marks,
       notesByDate,
+      zonesByDate,
       legend,
       showToday,
       toolActive,
       dragFrom,
       dragTo,
       handleDayKeyActivate,
+      pinnedDate,
+      handleDayPin,
     ],
   );
 
@@ -634,6 +696,13 @@ export default function CalApp(props) {
   return (
     <div className="cal-app">
       <header className="app-bar">
+        {viewingShared && (
+          <SharedBanner
+            problems={shared.problems}
+            onKeep={handleKeepShared}
+            onDiscard={handleBackToMine}
+          />
+        )}
         <div className="app-actions">
           {!showSettings && toolActive && (
             <span className="app-tool-status">
@@ -652,6 +721,15 @@ export default function CalApp(props) {
           </span>
           <button type="button" className="bar-button" onClick={handleCopyLink}>
             Copy link
+          </button>
+          <button
+            type="button"
+            className="bar-button"
+            aria-label={`Switch to ${nextTheme} theme`}
+            title={`Switch to ${nextTheme} theme`}
+            onClick={handleThemeToggle}
+          >
+            {nextTheme === "dark" ? "☾ Dark" : "☀ Light"}
           </button>
           <button
             type="button"
@@ -676,115 +754,110 @@ export default function CalApp(props) {
 
       {showAbout && <About onHide={() => setShowAbout(false)} />}
 
-      {viewingShared && (
-        <SharedBanner
-          problems={shared.problems}
-          onKeep={handleKeepShared}
-          onDiscard={handleBackToMine}
-        />
-      )}
-
       {showSettings && (
         <section className="settings" id="cal-settings">
-          <div className="option">
-            <label htmlFor="cal-count">Months: {count}</label>
-            <input
-              id="cal-count"
-              type="range"
-              min="1"
-              max={MAX_MONTHS}
-              step="1"
-              value={count}
-              onChange={handleCountChange}
-            />
-          </div>
-          <div className="option">
-            <div className="option-header">
-              <label htmlFor="cal-start-date">Start Date</label>
-              <button
-                type="button"
-                className="link-button"
-                aria-label="Set start date to today"
-                disabled={startKey === todayKey}
-                onClick={handleStartToday}
-              >
-                Today
-              </button>
+          <div
+            className="settings-group"
+            role="group"
+            aria-labelledby="cal-view-heading"
+          >
+            <h3 className="settings-heading" id="cal-view-heading">
+              Calendar
+            </h3>
+            <div className="settings-row">
+              <div className="field field-months">
+                <label htmlFor="cal-count">Months</label>
+                <input
+                  id="cal-count"
+                  type="range"
+                  min="1"
+                  max={MAX_MONTHS}
+                  step="1"
+                  value={count}
+                  onChange={handleCountChange}
+                />
+                <output htmlFor="cal-count" className="field-value">
+                  {count}
+                </output>
+              </div>
+              <div className="field">
+                <label htmlFor="cal-start-date">Starting</label>
+                <input
+                  id="cal-start-date"
+                  type="date"
+                  name="cal-start-date"
+                  value={startKey}
+                  onChange={handleStartChange}
+                />
+                <button
+                  type="button"
+                  className="link-button"
+                  aria-label="Set start date to today"
+                  disabled={startKey === todayKey}
+                  onClick={handleStartToday}
+                >
+                  Today
+                </button>
+              </div>
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={showToday}
+                  onChange={handleShowTodayToggle}
+                />
+                Highlight today
+              </label>
             </div>
-            <input
-              id="cal-start-date"
-              type="date"
-              name="cal-start-date"
-              value={startKey}
-              onChange={handleStartChange}
-            />
-          </div>
-          <div className="option">
-            <label className="toggle">
-              <input
-                type="checkbox"
-                checked={showToday}
-                onChange={handleShowTodayToggle}
-              />
-              Highlight today
-            </label>
-          </div>
-          <div className="option option-theme">
-            <span className="option-label">Theme</span>
-            <button
-              type="button"
-              className="theme-toggle"
-              aria-label={`Switch to ${nextTheme} theme`}
-              title={`Switch to ${nextTheme} theme`}
-              onClick={handleThemeToggle}
-            >
-              {nextTheme === "dark" ? "☾ Dark" : "☀ Light"}
-            </button>
-          </div>
-          <div className="option">
-            <label className="toggle">
-              <input
-                type="checkbox"
-                checked={intervalsEnabled}
-                onChange={handleIntervalsToggle}
-              />
-              Intervals
-            </label>
-            <div className="interval-inputs">
-              <input
-                id="cal-interval-value"
-                type="number"
-                name="cal-interval-value"
-                aria-label="Interval length"
-                min="1"
-                step="1"
-                value={intervalValue}
-                disabled={!intervalsEnabled}
-                onChange={handleIntervalValueChange}
-              />
-              <select
-                name="cal-interval-unit"
-                aria-label="Interval unit"
-                value={intervalUnit}
-                disabled={!intervalsEnabled}
-                onChange={handleIntervalUnitChange}
-              >
-                <option value="days">Days</option>
-                <option value="weeks">Weeks</option>
-                <option value="months">Months</option>
-              </select>
+            <div className="settings-row">
+              <div className="field">
+                <label className="toggle">
+                  <input
+                    type="checkbox"
+                    checked={intervalsEnabled}
+                    onChange={handleIntervalsToggle}
+                  />
+                  Repeat every
+                </label>
+                <div className="interval-inputs">
+                  <input
+                    id="cal-interval-value"
+                    type="number"
+                    name="cal-interval-value"
+                    aria-label="Interval length"
+                    min="1"
+                    step="1"
+                    value={intervalValue}
+                    disabled={!intervalsEnabled}
+                    onChange={handleIntervalValueChange}
+                  />
+                  <select
+                    name="cal-interval-unit"
+                    aria-label="Interval unit"
+                    value={intervalUnit}
+                    disabled={!intervalsEnabled}
+                    onChange={handleIntervalUnitChange}
+                  >
+                    <option value="days">days</option>
+                    <option value="weeks">weeks</option>
+                    <option value="months">months</option>
+                  </select>
+                </div>
+              </div>
+              <span className="field-note">
+                from the start date, highlighted in indigo
+              </span>
             </div>
           </div>
-          <div className="option option-wide">
-            <span className="option-label" id="cal-mark-label">
+          <div
+            className="settings-group"
+            role="group"
+            aria-labelledby="cal-mark-label"
+          >
+            <h3 className="settings-heading" id="cal-mark-label">
               Mark dates
-            </span>
+            </h3>
             <div className="mark-bar">
-              <div
-                className="mark-tools"
-                role="group"
-                aria-labelledby="cal-mark-label"
-              >
+              <div className="mark-tools">
                 <button
                   type="button"
                   className="mark-tool mark-tool-text"
@@ -831,13 +904,6 @@ export default function CalApp(props) {
                 >
                   Mute past dates
                 </button>
-                <ResetMenu
-                  hasColours={hasColours}
-                  hasMuted={hasMuted}
-                  noteCount={notes.length}
-                  hasLegend={legendCount > 0}
-                  onReset={handleReset}
-                />
               </div>
             </div>
             <p className="mark-hint">
@@ -850,6 +916,16 @@ export default function CalApp(props) {
                   : "Pick a colour, Mute or Erase, then click or drag across dates."}
             </p>
           </div>
+          <div className="settings-footer">
+            <ResetMenu
+              hasColours={hasColours}
+              hasMuted={hasMuted}
+              noteCount={notes.length}
+              zoneCount={zones.length}
+              hasLegend={legendCount > 0}
+              onReset={handleReset}
+            />
+          </div>
         </section>
       )}
 
@@ -857,8 +933,7 @@ export default function CalApp(props) {
         className={[
           "months",
           toolActive && "marking",
-          (!showNotes || monthList.length > NOTE_POPUP_AFTER_MONTHS) &&
-            "note-popups",
+          pinnedDate && "has-pinned",
         ]
           .filter(Boolean)
           .join(" ")}
@@ -867,7 +942,7 @@ export default function CalApp(props) {
         {months}
       </section>
 
-      {(!showLegend || !showNotes) && (
+      {(!showLegend || !showNotes || !showZones) && (
         <div className="section-toggles">
           {!showLegend && (
             <button
@@ -885,6 +960,17 @@ export default function CalApp(props) {
               onClick={() => setShowNotes(true)}
             >
               {notes.length ? `Show notes (${notes.length})` : "Add notes"}
+            </button>
+          )}
+          {!showZones && (
+            <button
+              type="button"
+              className="note-button"
+              onClick={() => setShowZones(true)}
+            >
+              {zones.length
+                ? `Show time zones (${zones.length})`
+                : "Add time zones"}
             </button>
           )}
         </div>
@@ -908,11 +994,22 @@ export default function CalApp(props) {
         <Notes
           notes={notes}
           defaultDate={firstVisibleKey}
-          highlightDate={hoveredNoteDate}
+          highlightDate={hoveredNoteDate || pinnedDate}
           onAdd={handleNoteAdd}
           onUpdate={handleNoteUpdate}
           onDelete={handleNoteDelete}
           onHide={() => setShowNotes(false)}
+        />
+      )}
+
+      {showZones && (
+        <TimeZones
+          changes={zones}
+          defaultDate={firstVisibleKey}
+          highlightDate={hoveredNoteDate || pinnedDate}
+          onAdd={handleZoneAdd}
+          onDelete={handleZoneDelete}
+          onHide={() => setShowZones(false)}
         />
       )}
     </div>

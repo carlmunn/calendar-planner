@@ -8,6 +8,8 @@ import {
   isToday,
 } from "date-fns";
 
+import { describeZoneChange } from "./zoneChanges";
+
 const NO_MARKS = {};
 
 const dayStateClassNames = function (cellDate, state) {
@@ -18,7 +20,60 @@ const dayStateClassNames = function (cellDate, state) {
   if (state.color) names.push("day-colored", `day-color-${state.color}`);
   if (state.muted) names.push("day-muted");
   if (state.notes) names.push("day-has-note");
+  if (state.zones) names.push("day-zone-change");
+  if (state.info) names.push("day-has-info");
+  if (state.pinned) names.push("day-pinned");
   return names;
+};
+
+// What the hover/pinned popup says about a day: legend meanings for its
+// colour and mute, then its notes. Null when there is nothing to say.
+//
+const dayInfo = function (state) {
+  const legend = state.legend || NO_MARKS;
+  const meanings = [];
+  const colourMeaning = state.color && legend[state.color]?.trim();
+  const muteMeaning = state.muted && legend.mute?.trim();
+  if (colourMeaning) {
+    meanings.push({
+      swatch: `mark-swatch-${state.color}`,
+      text: colourMeaning,
+    });
+  }
+  if (muteMeaning) {
+    meanings.push({ swatch: "legend-swatch-muted", text: muteMeaning });
+  }
+  const notes = state.notes || [];
+  const zones = (state.zones || []).map(describeZoneChange);
+  if (!meanings.length && !notes.length && !zones.length) return null;
+  return { meanings, notes, zones };
+};
+
+const renderTip = function (cellDate, info) {
+  return (
+    <span className="note-tip" aria-hidden="true">
+      <span className="note-tip-date">
+        {format(cellDate, "EEE d MMM yyyy")}
+      </span>
+      {info.meanings.map((meaning) => (
+        <span key={meaning.swatch} className="note-tip-meaning">
+          <span className={`legend-swatch ${meaning.swatch}`} />
+          {meaning.text}
+        </span>
+      ))}
+      {info.zones.map((text, index) => (
+        <span key={`z-${index}`} className="note-tip-zone">
+          <span className="zone-bar" />
+          Time zone: {text}
+        </span>
+      ))}
+      {info.notes.map((text, index) => (
+        <span key={index} className="note-tip-line">
+          {text}
+        </span>
+      ))}
+    </span>
+  );
 };
 
 const describeDay = function (cellDate, state) {
@@ -33,6 +88,10 @@ const describeDay = function (cellDate, state) {
     const meaning = state.legend?.mute?.trim();
     parts.push(meaning ? `muted: ${meaning}` : "muted");
   }
+  if (state.zones) {
+    const changes = state.zones.map(describeZoneChange).join("; ");
+    parts.push(`time zone change: ${changes}`);
+  }
   if (state.notes) parts.push(`notes: ${state.notes.join("; ")}`);
   return parts.join(", ");
 };
@@ -43,17 +102,24 @@ export default function Month(props) {
   const intervalDateKeys = props.intervalDateKeys;
   const marks = props.marks || NO_MARKS;
   const notesByDate = props.notesByDate || NO_MARKS;
-  const { dragFrom, dragTo, onDayKeyActivate, onNoteHover } = props;
+  const zonesByDate = props.zonesByDate || NO_MARKS;
+  const { dragFrom, dragTo, onDayKeyActivate, onNoteHover, onDayPin } = props;
 
   // "yyyy-MM-dd" strings sort the same as the dates they represent
   //
   const isInDragRange = function (dateKey) {
     return !!dragFrom && dateKey >= dragFrom && dateKey <= dragTo;
   };
-  // detail is 0 for keyboard-triggered clicks; pointer clicks are already
-  // handled by the drag select, so applying them here would double-toggle
+  // With no marking tool, a click pins the day's popup (touch has no
+  // hover). With a tool, detail is 0 for keyboard-triggered clicks;
+  // pointer clicks are already handled by the drag select, so applying
+  // them here would double-toggle.
   //
   const handleDayClick = function (evt, dateKey) {
+    if (!props.toolActive) {
+      onDayPin(dateKey);
+      return;
+    }
     if (evt.detail !== 0) return;
     onDayKeyActivate(dateKey);
   };
@@ -123,37 +189,34 @@ export default function Month(props) {
       color: mark?.color,
       muted: !!mark?.muted,
       notes: notesByDate[dateKey],
+      zones: zonesByDate[dateKey],
       legend: props.legend,
+      pinned: props.pinnedDate === dateKey,
     };
+    const info = dayInfo(state);
+    state.info = !!info;
     const cNames = [weekdayClass, ...dayStateClassNames(cellDate, state)];
 
     return (
       <td
         key={`d-${dayNum}`}
         className={cNames.join(" ")}
-        onPointerEnter={state.notes && ((evt) => handleNoteHover(evt, dateKey))}
-        onPointerLeave={state.notes && ((evt) => handleNoteHover(evt, null))}
+        onPointerEnter={info && ((evt) => handleNoteHover(evt, dateKey))}
+        onPointerLeave={info && ((evt) => handleNoteHover(evt, null))}
       >
         <button
           type="button"
           className="day-button"
           data-date={dateKey}
-          disabled={!props.toolActive}
+          disabled={!props.toolActive && !info}
+          aria-expanded={props.toolActive || !info ? undefined : state.pinned}
           aria-label={describeDay(cellDate, state)}
           onClick={(evt) => handleDayClick(evt, dateKey)}
         >
           <span className="day">{dayStr}</span>
           {state.notes && <span className="note-dot" aria-hidden="true" />}
         </button>
-        {state.notes && (
-          <span className="note-tip" aria-hidden="true">
-            {state.notes.map((text, index) => (
-              <span key={index} className="note-tip-line">
-                {text}
-              </span>
-            ))}
-          </span>
-        )}
+        {info && renderTip(cellDate, info)}
       </td>
     );
   };

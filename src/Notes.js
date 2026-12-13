@@ -1,6 +1,8 @@
 import { useState, useMemo, useEffect } from "react";
 import { format, parseISO } from "date-fns";
 
+import { NOTE_MAX_LENGTH } from "./shareLink";
+
 const formatNoteDate = function (dateKey) {
   return format(parseISO(dateKey), "EEE d MMM yyyy");
 };
@@ -51,6 +53,7 @@ function NoteItem(props) {
           <input
             type="text"
             aria-label="Note text"
+            maxLength={NOTE_MAX_LENGTH}
             value={text}
             required
             autoFocus
@@ -146,6 +149,7 @@ export default function Notes(props) {
         <input
           type="text"
           aria-label="New note text"
+          maxLength={NOTE_MAX_LENGTH}
           placeholder="e.g. Flight out of New Zealand"
           value={text}
           onChange={(evt) => setText(evt.target.value)}

@@ -22,16 +22,34 @@ Every parameter is optional. Unknown parameters are ignored.
 | ---------------- | ------------------------------------------------------------ | ---------------------------------------- |
 | `start`          | First date shown, `yyyy-MM-dd`. The calendar starts at that month. | `start=2027-01-01`                  |
 | `months`         | How many months after the start month to show, 1 to 24. The start month is always shown as well, so `months=2` shows January, February and March. | `months=2` |
-| `red` `orange` `yellow` `green` `blue` `pink` `brown` | Dates to colour. Comma-separated dates and/or `from..to` ranges (inclusive). | `red=2027-01-10..2027-01-20,2027-02-03` |
+| `red` `orange` `yellow` `green` `blue` `pink` `brown` | Dates to colour. Comma-separated dates and/or `from..to` ranges (inclusive). Dates can be shortened, see below. | `red=2027-01-10..20,02-03` |
 | `mute`           | Dates to grey out (not relevant, unavailable). Same format as colours. | `mute=2027-01-01..2027-01-05`      |
 | `legend.<name>`  | What a colour means. `<name>` is a colour or `mute`.        | `legend.red=Trip`, `legend.mute=Away`    |
-| `note`           | A note on a date: `yyyy-MM-dd~text`. Repeat the parameter for more notes. | `note=2027-01-12~Flight+to+Sydney` |
+| `note`           | A note on a date: `yyyy-MM-dd~text`, at most 200 characters (longer notes are cut). Repeat the parameter for more notes. | `note=2027-01-12~Flight+to+Sydney` |
+| `tz`             | A time zone change: `yyyy-MM-dd~From~To`, where the date is the first day in the new zone and the zones are IANA names (`Europe/London`, `Pacific/Auckland`). Repeat for each change. Shows a bar between that day and the one before. | `tz=2026-12-21~Asia/Hong_Kong~Pacific/Auckland` |
 | `every`          | Highlight a repeating date from `start`: a number plus `d`, `w` or `m` (days, weeks, months). | `every=8w`          |
 | `today`          | `1` to ring today's date.                                    | `today=1`                                |
 
 If `start` is missing, the calendar starts at the month of the earliest date given. If `months` is missing, it runs to the month of the latest date given.
 
-Encode values with normal URL encoding (`encodeURIComponent`). Spaces may be `+`. Commas, `.` and `~` can stay as they are.
+Encode values with normal URL encoding (`encodeURIComponent`). Spaces may be `+`. Commas, `.`, `/` and `~` can stay as they are.
+
+### Short dates
+
+In a list of dates (colours, `mute`), only the first date has to be written in full. After that, a date can leave out the parts it shares with the date before it, and the end of a range can leave out the parts it shares with its start:
+
+- `2026-12-03..04` is 3 to 4 December 2026
+- `2026-12-03,08,14` is 3, 8 and 14 December 2026
+- `2026-12-30,01-02` is 30 December 2026 and 2 January **2026**: a short date always keeps the year of the date before it, so write the full date when the year changes (`2026-12-30,2027-01-02`)
+
+## Keeping links short
+
+Some browsers and chat apps cut off or refuse very long links. Aim for under 2,000 characters:
+
+- Use ranges (`03..09`) instead of listing each day, and the short date form above.
+- Keep notes to one short line; put detail only where it helps the reader.
+- Leave out parameters that match the defaults, and `legend.<colour>` for colours you don't use.
+- For a lot of data, use the JSON form below. The app's own "Copy link" button may produce a compressed `#z=` link; you can't easily write those by hand, but you can pass them on unchanged.
 
 ## JSON form (for larger calendars)
 
@@ -48,6 +66,7 @@ For a lot of data, put JSON in the fragment instead: `#data=` followed by the UR
   "mute": ["2027-01-01..2027-01-05"],
   "legend": { "red": "Trip", "yellow": "Birthday" },
   "notes": [{ "date": "2027-01-12", "text": "Flight to Sydney 08:40" }],
+  "zones": [{ "date": "2027-01-13", "from": "Europe/London", "to": "Australia/Sydney" }],
   "every": "8w",
   "today": true
 }
@@ -57,13 +76,14 @@ For a lot of data, put JSON in the fragment instead: `#data=` followed by the UR
 https://carlmunn.github.io/calendar-planner/#data=%7B%22start%22%3A%222027-01-01%22%2C...%7D
 ```
 
-`?data=` works as well, but `#data=` is preferred because the fragment is never sent to a server.
+`?data=` works as well, but `#data=` is preferred because the fragment is never sent to a server. The JSON form accepts the same short dates.
 
 ## Making it easy for people to read
 
 - Use one colour per kind of thing (trip, work, school holidays), and always add a `legend.<colour>` for each colour used.
 - Use `mute` for days that don't matter or aren't available, not for important days.
-- Keep notes short, one line each. Put times and places in the note.
+- Keep notes short, one line each (200 characters at most). Put times and places in the note.
+- For flights between countries, add a `tz` change on the arrival date, so the reader can see where the clock jumps. Say in the note which zone a time is in if it could be unclear.
 - Colours that sit next to each other in the list differ in brightness as well as hue, so pick ones that are far apart in the list for things that touch.
 - Weeks start on Monday.
 

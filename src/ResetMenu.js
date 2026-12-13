@@ -4,12 +4,18 @@ const NOTHING_SELECTED = {
   colours: false,
   muted: false,
   notes: false,
+  zones: false,
   legend: false,
   settings: false,
 };
 
+const plural = function (count, one, many) {
+  return `${count} ${count === 1 ? one : many}`;
+};
+
 export default function ResetMenu(props) {
-  const { hasColours, hasMuted, noteCount, hasLegend, onReset } = props;
+  const { hasColours, hasMuted, noteCount, zoneCount, hasLegend, onReset } =
+    props;
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState(NOTHING_SELECTED);
   const [confirming, setConfirming] = useState(false);
@@ -23,6 +29,11 @@ export default function ResetMenu(props) {
       label: noteCount ? `Notes (${noteCount})` : "Notes",
       available: noteCount > 0,
     },
+    {
+      id: "zones",
+      label: zoneCount ? `Time zones (${zoneCount})` : "Time zones",
+      available: zoneCount > 0,
+    },
     { id: "legend", label: "Legend labels", available: hasLegend },
     {
       id: "settings",
@@ -33,7 +44,28 @@ export default function ResetMenu(props) {
 
   const isChosen = (option) => option.available && selected[option.id];
   const anyChosen = options.some(isChosen);
-  const deletesNotes = selected.notes && noteCount > 0;
+  const available = options.filter((option) => option.available);
+  const allChosen = available.length > 0 && available.every(isChosen);
+  const allRef = useRef(null);
+
+  // "All" shows a dash when only some options are ticked
+  //
+  useEffect(
+    function () {
+      if (allRef.current)
+        allRef.current.indeterminate = anyChosen && !allChosen;
+    },
+    [anyChosen, allChosen, open],
+  );
+  // notes and time zones can't be rebuilt by clicking dates, so
+  // resetting either asks once more
+  //
+  const lostItems = [
+    selected.notes && noteCount > 0 && plural(noteCount, "note", "notes"),
+    selected.zones &&
+      zoneCount > 0 &&
+      plural(zoneCount, "time zone change", "time zone changes"),
+  ].filter(Boolean);
 
   const close = function () {
     setOpen(false);
@@ -75,12 +107,21 @@ export default function ResetMenu(props) {
     setConfirming(false);
   };
 
+  const handleAllChange = function (evt) {
+    const { checked } = evt.target;
+    setSelected(
+      options.reduce(
+        (acc, option) => ({ ...acc, [option.id]: checked && option.available }),
+        {},
+      ),
+    );
+    setConfirming(false);
+  };
+
   const handleSubmit = function (evt) {
     evt.preventDefault();
     if (!anyChosen) return;
-    // notes can't be rebuilt by clicking, so ask once more
-    //
-    if (deletesNotes && !confirming) return setConfirming(true);
+    if (lostItems.length && !confirming) return setConfirming(true);
 
     const parts = options.reduce(
       (acc, option) => ({ ...acc, [option.id]: isChosen(option) }),
@@ -109,6 +150,16 @@ export default function ResetMenu(props) {
         >
           <fieldset>
             <legend>Reset</legend>
+            <label className="reset-option reset-option-all">
+              <input
+                type="checkbox"
+                ref={allRef}
+                checked={allChosen}
+                disabled={available.length === 0}
+                onChange={handleAllChange}
+              />
+              All
+            </label>
             {options.map((option) => (
               <label key={option.id} className="reset-option">
                 <input
@@ -124,8 +175,7 @@ export default function ResetMenu(props) {
           </fieldset>
           {confirming && (
             <p className="reset-warning" role="alert">
-              This deletes {noteCount} {noteCount === 1 ? "note" : "notes"} for
-              good.
+              This deletes {lostItems.join(" and ")} for good.
             </p>
           )}
           <div className="reset-actions">
