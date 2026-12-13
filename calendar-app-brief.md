@@ -56,7 +56,7 @@ Small React calendar app, exported from CodeSandbox as a zip. It renders a confi
 - Muted is a separate flag from colour: `{ muted: true }`. Decide the precedence below.
 - Muted should be available from the same click menu as the colours.
 
-### Precedence (proposed, confirm before building)
+### Precedence
 
 Highest to lowest for the cell background:
 
@@ -67,6 +67,8 @@ Highest to lowest for the cell background:
 5. Default
 
 Today's orange ring always shows, regardless of the above.
+
+Update (Dec 2026): a single click with Mute mutes any date. Range mutes (drag, "Mute past dates") skip dates that have a colour or fall on an interval.
 
 ## Suggested implementation
 

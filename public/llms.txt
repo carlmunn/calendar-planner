@@ -1,0 +1,72 @@
+# Calendar planner
+
+> A multi-month calendar that people use to see a period at a glance: trips, rosters, school terms, time away, repeating appointments. You can open it with a ready-made calendar by putting the data in the link. Use this to turn a plain description ("I'm away 10 to 20 January, flight on the 12th") into a calendar a person can read.
+
+The app runs entirely in the browser. Nothing is sent to a server. The link is the data.
+
+Base URL: the address of this file without `llms.txt`, for example `https://<host>/calendar-planner/`.
+
+## Quick example
+
+```
+https://<host>/calendar-planner/?start=2027-01-01&months=3&red=2027-01-10..2027-01-20&yellow=2027-02-14&mute=2027-01-01..2027-01-05&legend.red=Trip&legend.yellow=Birthday&note=2027-01-12~Flight+to+Sydney+08%3A40
+```
+
+This opens January to March 2027 with 10 to 20 January in red (labelled "Trip"), 14 February in yellow, 1 to 5 January greyed out, and a note on 12 January.
+
+## Query parameters
+
+Every parameter is optional. Unknown parameters are ignored.
+
+| Parameter        | Value                                                        | Example                                  |
+| ---------------- | ------------------------------------------------------------ | ---------------------------------------- |
+| `start`          | First date shown, `yyyy-MM-dd`. The calendar starts at that month. | `start=2027-01-01`                  |
+| `months`         | How many months after the start month to show, 1 to 24. The start month is always shown as well, so `months=2` shows January, February and March. | `months=2` |
+| `red` `orange` `yellow` `green` `blue` `pink` `brown` | Dates to colour. Comma-separated dates and/or `from..to` ranges (inclusive). | `red=2027-01-10..2027-01-20,2027-02-03` |
+| `mute`           | Dates to grey out (not relevant, unavailable). Same format as colours. | `mute=2027-01-01..2027-01-05`      |
+| `legend.<name>`  | What a colour means. `<name>` is a colour or `mute`.        | `legend.red=Trip`, `legend.mute=Away`    |
+| `note`           | A note on a date: `yyyy-MM-dd~text`. Repeat the parameter for more notes. | `note=2027-01-12~Flight+to+Sydney` |
+| `every`          | Highlight a repeating date from `start`: a number plus `d`, `w` or `m` (days, weeks, months). | `every=8w`          |
+| `today`          | `1` to ring today's date.                                    | `today=1`                                |
+
+If `start` is missing, the calendar starts at the month of the earliest date given. If `months` is missing, it runs to the month of the latest date given.
+
+Encode values with normal URL encoding (`encodeURIComponent`). Spaces may be `+`. Commas, `.` and `~` can stay as they are.
+
+## JSON form (for larger calendars)
+
+For a lot of data, put JSON in the fragment instead: `#data=` followed by the URL-encoded JSON. It uses the same names as the query parameters:
+
+```json
+{
+  "start": "2027-01-01",
+  "months": 2,
+  "colours": {
+    "red": ["2027-01-10..2027-01-20"],
+    "yellow": ["2027-02-14"]
+  },
+  "mute": ["2027-01-01..2027-01-05"],
+  "legend": { "red": "Trip", "yellow": "Birthday" },
+  "notes": [{ "date": "2027-01-12", "text": "Flight to Sydney 08:40" }],
+  "every": "8w",
+  "today": true
+}
+```
+
+```
+https://<host>/calendar-planner/#data=%7B%22start%22%3A%222027-01-01%22%2C...%7D
+```
+
+`?data=` works as well, but `#data=` is preferred because the fragment is never sent to a server.
+
+## Making it easy for people to read
+
+- Use one colour per kind of thing (trip, work, school holidays), and always add a `legend.<colour>` for each colour used.
+- Use `mute` for days that don't matter or aren't available, not for important days.
+- Keep notes short, one line each. Put times and places in the note.
+- Colours that sit next to each other in the list differ in brightness as well as hue, so pick ones that are far apart in the list for things that touch.
+- Weeks start on Monday.
+
+## What the person sees
+
+The link opens the calendar with a banner saying it came from a link. Their own saved calendar is not changed unless they press "Keep this". If part of the link can't be read, the banner lists which parts, and the rest still loads.

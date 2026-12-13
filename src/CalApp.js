@@ -3,7 +3,23 @@ import Month from "./Month";
 import Legend from "./Legend";
 import Notes from "./Notes";
 import ResetMenu from "./ResetMenu";
+import About from "./About";
+import SharedBanner from "./SharedBanner";
+import Version from "./Version";
 import useDragSelect from "./useDragSelect";
+import {
+  buildMark,
+  setMarkForDate,
+  applyToolToRange,
+  mutePastDates,
+  clearMarkField,
+} from "./marks";
+import {
+  readShareObject,
+  shareObjectToState,
+  stateToShareObject,
+  buildShareUrl,
+} from "./shareLink";
 import {
   useState,
   useMemo,
@@ -16,13 +32,11 @@ import {
   startOfMonth,
   endOfMonth,
   eachMonthOfInterval,
-  eachDayOfInterval,
   addMonths,
   addWeeks,
   addDays,
   format,
   parseISO,
-  subDays,
   isValid,
 } from "date-fns";
 
@@ -104,77 +118,6 @@ const saveSettings = function (settings) {
   }
 };
 
-const buildMark = function (color, muted) {
-  const mark = {};
-  if (color) mark.color = color;
-  if (muted) mark.muted = true;
-  return mark;
-};
-
-// A tool is "mute" or a colour id. Colour and muted are kept independently,
-// so muting a coloured date keeps its colour underneath.
-//
-const markHasTool = function (mark, tool) {
-  if (!mark) return false;
-  return tool === "mute" ? !!mark.muted : mark.color === tool;
-};
-
-const applyToolToMark = function (mark = {}, tool, on) {
-  if (tool === "erase") return buildMark(null, mark.muted);
-  if (tool === "mute") return buildMark(mark.color, on);
-  if (on) return buildMark(tool, mark.muted);
-  return buildMark(mark.color === tool ? null : mark.color, mark.muted);
-};
-
-const setMarkForDate = function (marks, dateKey, mark) {
-  const rest = { ...marks };
-  delete rest[dateKey];
-  if (Object.keys(mark).length === 0) return rest;
-  return { ...rest, [dateKey]: mark };
-};
-
-const dateKeysBetween = function (fromKey, toKey) {
-  const [first, last] = [fromKey, toKey].sort();
-  return eachDayOfInterval({
-    start: parseISO(first),
-    end: parseISO(last),
-  }).map((date) => format(date, "yyyy-MM-dd"));
-};
-
-// The anchor (where the drag started) decides the direction: if it already
-// has the tool, the whole range is cleared, otherwise the whole range is set.
-// A plain click is a one-day range, so it toggles.
-//
-const applyToolToRange = function (marks, anchorKey, endKey, tool) {
-  const on = !markHasTool(marks[anchorKey], tool);
-  return dateKeysBetween(anchorKey, endKey).reduce(
-    (acc, key) => setMarkForDate(acc, key, applyToolToMark(acc[key], tool, on)),
-    marks,
-  );
-};
-
-// Adds a normal mute mark to every visible date before today, so
-// "Clear muted" undoes it like any other mute.
-//
-const mutePastDates = function (marks, firstVisibleKey, lastVisibleKey) {
-  const yesterdayKey = format(subDays(new Date(), 1), "yyyy-MM-dd");
-  const lastKey = [lastVisibleKey, yesterdayKey].sort()[0];
-  if (firstVisibleKey > lastKey) return marks;
-
-  return dateKeysBetween(firstVisibleKey, lastKey).reduce(
-    (acc, key) =>
-      setMarkForDate(acc, key, applyToolToMark(acc[key], "mute", true)),
-    marks,
-  );
-};
-
-const clearMarkField = function (marks, field) {
-  return Object.keys(marks).reduce((acc, key) => {
-    const { [field]: _removed, ...rest } = marks[key];
-    return setMarkForDate(acc, key, rest);
-  }, marks);
-};
-
 const MAX_MONTHS = 24;
 // above this many months the notes list is too far below the calendars
 // to be useful on hover, so notes show as a popup on the cell instead
@@ -231,6 +174,12 @@ const restoreTool = function (value) {
 
 const LEGEND_IDS = [...COLOUR_IDS, "mute"];
 
+const toolName = function (tool) {
+  const colour = MARK_COLOURS.find((c) => c.id === tool);
+  if (colour) return colour.label;
+  return tool === "mute" ? "Mute" : "Erase";
+};
+
 const restoreLegend = function (value) {
   if (!value || typeof value !== "object") return {};
   return LEGEND_IDS.reduce((acc, id) => {
@@ -286,47 +235,107 @@ const groupNotesByDate = function (notes) {
   }, {});
 };
 
+const restoreSavedState = function (saved, defaults) {
+  return {
+    count: restoreCount(saved.count, defaults.count),
+    start: parseDateInput(saved.start) || defaults.start,
+    intervalsEnabled: saved.intervalsEnabled ?? false,
+    intervalValue: saved.intervalValue ?? defaults.intervalValue,
+    intervalUnit: saved.intervalUnit || defaults.intervalUnit,
+    showToday: saved.showToday ?? false,
+    marks: restoreMarks(saved.marks),
+    notes: restoreNotes(saved.notes),
+    showNotes: saved.showNotes ?? false,
+    legend: restoreLegend(saved.legend),
+    showLegend: saved.showLegend ?? false,
+    activeTool: restoreTool(saved.activeTool),
+  };
+};
+
+// Reads a calendar passed in the address (see shareLink.js). Returns null
+// when there is none, so the saved calendar loads as usual.
+//
+const loadShared = function () {
+  const found = readShareObject(
+    window.location.search,
+    window.location.hash,
+    COLOUR_IDS,
+  );
+  if (!found) return null;
+  const { state, problems } = shareObjectToState(found.object, {
+    colourIds: COLOUR_IDS,
+    legendIds: LEGEND_IDS,
+    maxMonths: MAX_MONTHS,
+    makeId: makeNoteId,
+  });
+  return { state, problems: [...found.problems, ...problems] };
+};
+
+const sharedToInitialState = function (shared, defaults) {
+  return {
+    intervalValue: defaults.intervalValue,
+    intervalUnit: defaults.intervalUnit,
+    ...shared,
+    start: shared.start || defaults.start,
+    activeTool: "none",
+  };
+};
+
+const clearShareFromAddress = function () {
+  window.history.replaceState(null, "", window.location.pathname);
+};
+
+const COPY_STATUS_MS = 2500;
+
 export default function CalApp(props) {
   const [saved] = useState(loadSaved);
+  const [shared] = useState(loadShared);
   const defaults = {
     count: props.count || 1,
     start: props.start,
     intervalValue: props.intervalValue || 8,
     intervalUnit: props.intervalUnit || "weeks",
   };
+  const [initial] = useState(() =>
+    shared
+      ? sharedToInitialState(shared.state, defaults)
+      : restoreSavedState(saved, defaults),
+  );
 
-  let [count, setCount] = useState(() =>
-    restoreCount(saved.count, defaults.count),
-  );
-  let [start, setStart] = useState(
-    () => parseDateInput(saved.start) || defaults.start,
-  );
+  let [count, setCount] = useState(initial.count);
+  let [start, setStart] = useState(initial.start);
   let [intervalsEnabled, setIntervalsEnabled] = useState(
-    saved.intervalsEnabled ?? false,
+    initial.intervalsEnabled,
   );
-  let [intervalValue, setIntervalValue] = useState(
-    saved.intervalValue ?? defaults.intervalValue,
-  );
-  let [intervalUnit, setIntervalUnit] = useState(
-    saved.intervalUnit || defaults.intervalUnit,
-  );
-  let [showToday, setShowToday] = useState(saved.showToday ?? false);
+  let [intervalValue, setIntervalValue] = useState(initial.intervalValue);
+  let [intervalUnit, setIntervalUnit] = useState(initial.intervalUnit);
+  let [showToday, setShowToday] = useState(initial.showToday);
   let [theme, setTheme] = useState(() => restoreTheme(saved.theme));
-  let [marks, setMarks] = useState(() => restoreMarks(saved.marks));
-  let [notes, setNotes] = useState(() => restoreNotes(saved.notes));
-  let [showNotes, setShowNotes] = useState(saved.showNotes ?? false);
-  let [legend, setLegend] = useState(() => restoreLegend(saved.legend));
-  let [showLegend, setShowLegend] = useState(saved.showLegend ?? false);
-  let [activeTool, setActiveTool] = useState(() =>
-    restoreTool(saved.activeTool),
-  );
+  let [marks, setMarks] = useState(initial.marks);
+  let [notes, setNotes] = useState(initial.notes);
+  let [showNotes, setShowNotes] = useState(initial.showNotes);
+  let [legend, setLegend] = useState(initial.legend);
+  let [showLegend, setShowLegend] = useState(initial.showLegend);
+  let [activeTool, setActiveTool] = useState(initial.activeTool);
+  let [showSettings, setShowSettings] = useState(saved.showSettings ?? true);
+  let [showAbout, setShowAbout] = useState(false);
+  let [viewingShared, setViewingShared] = useState(!!shared);
+  let [copyStatus, setCopyStatus] = useState("");
 
   const startTime = start.getTime();
   const startKey = format(start, "yyyy-MM-dd");
   const intervalStep = normaliseIntervalValue(intervalValue);
 
+  // While a shared calendar is open, only display preferences are saved,
+  // so the user's own calendar is untouched until they choose "Keep this".
+  //
   useEffect(
     function () {
+      const preferences = { theme, showSettings };
+      if (viewingShared) {
+        saveSettings({ ...saved, ...preferences });
+        return;
+      }
       saveSettings({
         count,
         start: startKey,
@@ -340,10 +349,12 @@ export default function CalApp(props) {
         showNotes,
         legend,
         showLegend,
-        theme,
+        ...preferences,
       });
     },
     [
+      saved,
+      viewingShared,
       count,
       activeTool,
       startKey,
@@ -357,8 +368,52 @@ export default function CalApp(props) {
       legend,
       showLegend,
       theme,
+      showSettings,
     ],
   );
+
+  const handleKeepShared = function () {
+    clearShareFromAddress();
+    setViewingShared(false);
+  };
+
+  const handleBackToMine = function () {
+    clearShareFromAddress();
+    window.location.reload();
+  };
+
+  useEffect(
+    function () {
+      if (!copyStatus) return;
+      const timer = setTimeout(() => setCopyStatus(""), COPY_STATUS_MS);
+      return () => clearTimeout(timer);
+    },
+    [copyStatus],
+  );
+
+  const handleCopyLink = async function () {
+    const object = stateToShareObject(
+      {
+        startKey,
+        count,
+        marks,
+        notes,
+        legend,
+        intervalsEnabled,
+        intervalStep,
+        intervalUnit,
+        showToday,
+      },
+      COLOUR_IDS,
+    );
+    const baseUrl = window.location.origin + window.location.pathname;
+    try {
+      await navigator.clipboard.writeText(buildShareUrl(baseUrl, object));
+      setCopyStatus("Link copied");
+    } catch {
+      setCopyStatus("Couldn't copy the link");
+    }
+  };
 
   const handleCountChange = function (evt) {
     setCount(Number(evt.target.value));
@@ -459,30 +514,6 @@ export default function CalApp(props) {
   };
   const [hoveredNoteDate, setHoveredNoteDate] = useState(null);
 
-  const handleRangeSelect = useCallback(
-    function (anchorKey, endKey) {
-      if (activeTool === "none") return;
-      setMarks((current) =>
-        applyToolToRange(current, anchorKey, endKey, activeTool),
-      );
-    },
-    [activeTool],
-  );
-
-  // keyboard activation (Enter/Space) marks a single day; pointer
-  // input goes through the drag handler instead
-  //
-  const handleDayKeyActivate = useCallback(
-    (dateKey) => handleRangeSelect(dateKey, dateKey),
-    [handleRangeSelect],
-  );
-
-  const toolActive = activeTool !== "none";
-  const { dragFrom, dragTo, handlePointerDown } = useDragSelect(
-    toolActive,
-    handleRangeSelect,
-  );
-
   // Dependencies are primitives (timestamps, numbers, strings) so the
   // memo actually hits; Date objects would be new on every render.
   //
@@ -511,6 +542,36 @@ export default function CalApp(props) {
     [intervalsEnabled, startTime, count, intervalStep, intervalUnit],
   );
 
+  const handleRangeSelect = useCallback(
+    function (anchorKey, endKey) {
+      if (activeTool === "none") return;
+      setMarks((current) =>
+        applyToolToRange(
+          current,
+          anchorKey,
+          endKey,
+          activeTool,
+          intervalDateKeys,
+        ),
+      );
+    },
+    [activeTool, intervalDateKeys],
+  );
+
+  // keyboard activation (Enter/Space) marks a single day; pointer
+  // input goes through the drag handler instead
+  //
+  const handleDayKeyActivate = useCallback(
+    (dateKey) => handleRangeSelect(dateKey, dateKey),
+    [handleRangeSelect],
+  );
+
+  const toolActive = activeTool !== "none";
+  const { dragFrom, dragTo, handlePointerDown } = useDragSelect(
+    toolActive,
+    handleRangeSelect,
+  );
+
   const todayKey = format(new Date(), "yyyy-MM-dd");
   const firstVisibleKey = format(monthList[0], "yyyy-MM-dd");
   const lastVisibleKey = format(
@@ -520,7 +581,7 @@ export default function CalApp(props) {
 
   const handleMutePast = function () {
     setMarks((current) =>
-      mutePastDates(current, firstVisibleKey, lastVisibleKey),
+      mutePastDates(current, firstVisibleKey, lastVisibleKey, intervalDateKeys),
     );
   };
 
@@ -573,170 +634,230 @@ export default function CalApp(props) {
 
   return (
     <div className="cal-app">
-      <section className="settings">
-        <div className="option">
-          <label htmlFor="cal-count">Months: {count}</label>
-          <input
-            id="cal-count"
-            type="range"
-            min="1"
-            max={MAX_MONTHS}
-            step="1"
-            value={count}
-            onChange={handleCountChange}
-          />
-        </div>
-        <div className="option">
-          <div className="option-header">
-            <label htmlFor="cal-start-date">Start Date</label>
-            <button
-              type="button"
-              className="link-button"
-              aria-label="Set start date to today"
-              disabled={startKey === todayKey}
-              onClick={handleStartToday}
-            >
-              Today
-            </button>
-          </div>
-          <input
-            id="cal-start-date"
-            type="date"
-            name="cal-start-date"
-            value={startKey}
-            onChange={handleStartChange}
-          />
-        </div>
-        <div className="option">
-          <label className="toggle">
-            <input
-              type="checkbox"
-              checked={showToday}
-              onChange={handleShowTodayToggle}
-            />
-            Highlight today
-          </label>
-        </div>
-        <div className="option option-theme">
-          <span className="option-label">Theme</span>
-          <button
-            type="button"
-            className="theme-toggle"
-            aria-label={`Switch to ${nextTheme} theme`}
-            title={`Switch to ${nextTheme} theme`}
-            onClick={handleThemeToggle}
-          >
-            {nextTheme === "dark" ? "☾ Dark" : "☀ Light"}
-          </button>
-        </div>
-        <div className="option">
-          <label className="toggle">
-            <input
-              type="checkbox"
-              checked={intervalsEnabled}
-              onChange={handleIntervalsToggle}
-            />
-            Intervals
-          </label>
-          <div className="interval-inputs">
-            <input
-              id="cal-interval-value"
-              type="number"
-              name="cal-interval-value"
-              aria-label="Interval length"
-              min="1"
-              step="1"
-              value={intervalValue}
-              disabled={!intervalsEnabled}
-              onChange={handleIntervalValueChange}
-            />
-            <select
-              name="cal-interval-unit"
-              aria-label="Interval unit"
-              value={intervalUnit}
-              disabled={!intervalsEnabled}
-              onChange={handleIntervalUnitChange}
-            >
-              <option value="days">Days</option>
-              <option value="weeks">Weeks</option>
-              <option value="months">Months</option>
-            </select>
-          </div>
-        </div>
-        <div className="option option-wide">
-          <span className="option-label" id="cal-mark-label">
-            Mark dates
-          </span>
-          <div className="mark-bar">
-            <div
-              className="mark-tools"
-              role="group"
-              aria-labelledby="cal-mark-label"
-            >
+      <header className="app-bar">
+        <h1 className="app-title">Calendar planner</h1>
+        <div className="app-actions">
+          {!showSettings && toolActive && (
+            <span className="app-tool-status">
+              Marking: {toolName(activeTool)}{" "}
               <button
                 type="button"
-                className="mark-tool mark-tool-text"
-                aria-pressed={!toolActive}
+                className="link-button"
                 onClick={() => setActiveTool("none")}
               >
-                Off
+                Stop
               </button>
-              {MARK_COLOURS.map((colour) => (
-                <button
-                  key={colour.id}
-                  type="button"
-                  className={`mark-tool mark-swatch mark-swatch-${colour.id}`}
-                  aria-label={swatchLabel(colour)}
-                  title={swatchLabel(colour)}
-                  aria-pressed={activeTool === colour.id}
-                  onClick={() => handleToolSelect(colour.id)}
-                />
-              ))}
+            </span>
+          )}
+          <span className="app-copy-status" role="status">
+            {copyStatus}
+          </span>
+          <button
+            type="button"
+            className="link-button"
+            onClick={handleCopyLink}
+          >
+            Copy link
+          </button>
+          <button
+            type="button"
+            className="link-button"
+            aria-expanded={showAbout}
+            aria-controls="cal-about"
+            onClick={() => setShowAbout((current) => !current)}
+          >
+            About
+          </button>
+          <button
+            type="button"
+            className="link-button"
+            aria-expanded={showSettings}
+            aria-controls="cal-settings"
+            onClick={() => setShowSettings((current) => !current)}
+          >
+            {showSettings ? "Hide settings" : "Show settings"}
+          </button>
+        </div>
+      </header>
+
+      {showAbout && <About onHide={() => setShowAbout(false)} />}
+
+      {viewingShared && (
+        <SharedBanner
+          problems={shared.problems}
+          onKeep={handleKeepShared}
+          onDiscard={handleBackToMine}
+        />
+      )}
+
+      {showSettings && (
+        <section className="settings" id="cal-settings">
+          <div className="option">
+            <label htmlFor="cal-count">Months: {count}</label>
+            <input
+              id="cal-count"
+              type="range"
+              min="1"
+              max={MAX_MONTHS}
+              step="1"
+              value={count}
+              onChange={handleCountChange}
+            />
+          </div>
+          <div className="option">
+            <div className="option-header">
+              <label htmlFor="cal-start-date">Start Date</label>
               <button
                 type="button"
-                className="mark-tool mark-tool-text mark-tool-mute"
-                aria-pressed={activeTool === "mute"}
-                onClick={() => handleToolSelect("mute")}
+                className="link-button"
+                aria-label="Set start date to today"
+                disabled={startKey === todayKey}
+                onClick={handleStartToday}
               >
-                Mute
-              </button>
-              <button
-                type="button"
-                className="mark-tool mark-tool-text mark-tool-erase"
-                title="Remove colours from dates"
-                aria-pressed={activeTool === "erase"}
-                onClick={() => handleToolSelect("erase")}
-              >
-                Erase
+                Today
               </button>
             </div>
-            <div className="mark-clears">
-              <button
-                type="button"
-                className="mark-clear"
-                disabled={firstVisibleKey >= todayKey}
-                onClick={handleMutePast}
-              >
-                Mute past dates
-              </button>
-              <ResetMenu
-                hasColours={hasColours}
-                hasMuted={hasMuted}
-                noteCount={notes.length}
-                hasLegend={legendCount > 0}
-                onReset={handleReset}
+            <input
+              id="cal-start-date"
+              type="date"
+              name="cal-start-date"
+              value={startKey}
+              onChange={handleStartChange}
+            />
+          </div>
+          <div className="option">
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={showToday}
+                onChange={handleShowTodayToggle}
               />
+              Highlight today
+            </label>
+          </div>
+          <div className="option option-theme">
+            <span className="option-label">Theme</span>
+            <button
+              type="button"
+              className="theme-toggle"
+              aria-label={`Switch to ${nextTheme} theme`}
+              title={`Switch to ${nextTheme} theme`}
+              onClick={handleThemeToggle}
+            >
+              {nextTheme === "dark" ? "☾ Dark" : "☀ Light"}
+            </button>
+          </div>
+          <div className="option">
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={intervalsEnabled}
+                onChange={handleIntervalsToggle}
+              />
+              Intervals
+            </label>
+            <div className="interval-inputs">
+              <input
+                id="cal-interval-value"
+                type="number"
+                name="cal-interval-value"
+                aria-label="Interval length"
+                min="1"
+                step="1"
+                value={intervalValue}
+                disabled={!intervalsEnabled}
+                onChange={handleIntervalValueChange}
+              />
+              <select
+                name="cal-interval-unit"
+                aria-label="Interval unit"
+                value={intervalUnit}
+                disabled={!intervalsEnabled}
+                onChange={handleIntervalUnitChange}
+              >
+                <option value="days">Days</option>
+                <option value="weeks">Weeks</option>
+                <option value="months">Months</option>
+              </select>
             </div>
           </div>
-          <p className="mark-hint">
-            {toolActive
-              ? activeTool === "erase"
-                ? "Click or drag across dates to remove their colour. Muted dates stay muted. Pick Off when done."
-                : "Click a date to toggle, or drag across dates to mark a range. Pick Off when done."
-              : "Pick a colour, Mute or Erase, then click or drag across dates."}
-          </p>
-        </div>
-      </section>
+          <div className="option option-wide">
+            <span className="option-label" id="cal-mark-label">
+              Mark dates
+            </span>
+            <div className="mark-bar">
+              <div
+                className="mark-tools"
+                role="group"
+                aria-labelledby="cal-mark-label"
+              >
+                <button
+                  type="button"
+                  className="mark-tool mark-tool-text"
+                  aria-pressed={!toolActive}
+                  onClick={() => setActiveTool("none")}
+                >
+                  Off
+                </button>
+                {MARK_COLOURS.map((colour) => (
+                  <button
+                    key={colour.id}
+                    type="button"
+                    className={`mark-tool mark-swatch mark-swatch-${colour.id}`}
+                    aria-label={swatchLabel(colour)}
+                    title={swatchLabel(colour)}
+                    aria-pressed={activeTool === colour.id}
+                    onClick={() => handleToolSelect(colour.id)}
+                  />
+                ))}
+                <button
+                  type="button"
+                  className="mark-tool mark-tool-text mark-tool-mute"
+                  aria-pressed={activeTool === "mute"}
+                  onClick={() => handleToolSelect("mute")}
+                >
+                  Mute
+                </button>
+                <button
+                  type="button"
+                  className="mark-tool mark-tool-text mark-tool-erase"
+                  title="Remove colours from dates"
+                  aria-pressed={activeTool === "erase"}
+                  onClick={() => handleToolSelect("erase")}
+                >
+                  Erase
+                </button>
+              </div>
+              <div className="mark-clears">
+                <button
+                  type="button"
+                  className="mark-clear"
+                  disabled={firstVisibleKey >= todayKey}
+                  onClick={handleMutePast}
+                >
+                  Mute past dates
+                </button>
+                <ResetMenu
+                  hasColours={hasColours}
+                  hasMuted={hasMuted}
+                  noteCount={notes.length}
+                  hasLegend={legendCount > 0}
+                  onReset={handleReset}
+                />
+              </div>
+            </div>
+            <p className="mark-hint">
+              {activeTool === "mute"
+                ? "Click a date to mute it. Dragging across dates mutes only the ones with no colour or interval. Pick Off when done."
+                : toolActive
+                  ? activeTool === "erase"
+                    ? "Click or drag across dates to remove their colour. Muted dates stay muted. Pick Off when done."
+                    : "Click a date to toggle, or drag across dates to mark a range. Pick Off when done."
+                  : "Pick a colour, Mute or Erase, then click or drag across dates."}
+            </p>
+          </div>
+        </section>
+      )}
 
       <section
         className={[
@@ -800,6 +921,8 @@ export default function CalApp(props) {
           onHide={() => setShowNotes(false)}
         />
       )}
+
+      <Version />
     </div>
   );
 }
