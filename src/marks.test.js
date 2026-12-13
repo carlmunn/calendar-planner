@@ -1,4 +1,4 @@
-import { applyToolToRange, mutePastDates } from "./marks";
+import { applyToolToRange, linkEnds, mutePastDates } from "./marks";
 
 describe("muting", () => {
   const intervals = new Set(["2027-01-03"]);
@@ -58,5 +58,63 @@ describe("muting", () => {
       "2027-01-04",
     ]);
     expect(result["2027-01-02"]).toEqual({ color: "red" });
+  });
+});
+
+describe("tints and links", () => {
+  test("a tint tool paints the colour's lighter shade", () => {
+    const result = applyToolToRange({}, "2027-01-02", "2027-01-02", "red-tint");
+    expect(result["2027-01-02"]).toEqual({ color: "red", tint: true });
+  });
+
+  test("the plain colour replaces its tint instead of clearing it", () => {
+    const marks = { "2027-01-02": { color: "red", tint: true } };
+    const result = applyToolToRange(marks, "2027-01-02", "2027-01-02", "red");
+    expect(result["2027-01-02"]).toEqual({ color: "red" });
+  });
+
+  test("clicking the same tint again clears it", () => {
+    const marks = { "2027-01-02": { color: "red", tint: true } };
+    const result = applyToolToRange(
+      marks,
+      "2027-01-02",
+      "2027-01-02",
+      "red-tint",
+    );
+    expect(result["2027-01-02"]).toBeUndefined();
+  });
+
+  test("a link replaces a colour and keeps muted", () => {
+    const marks = { "2027-01-02": { color: "red", muted: true } };
+    const result = applyToolToRange(marks, "2027-01-02", "2027-01-02", "link");
+    expect(result["2027-01-02"]).toEqual({ link: true, muted: true });
+  });
+
+  test("a colour replaces a link", () => {
+    const marks = { "2027-01-02": { link: true } };
+    const result = applyToolToRange(marks, "2027-01-02", "2027-01-02", "blue");
+    expect(result["2027-01-02"]).toEqual({ color: "blue" });
+  });
+
+  test("range mutes skip link days", () => {
+    const marks = { "2027-01-02": { link: true } };
+    const result = applyToolToRange(marks, "2027-01-01", "2027-01-03", "mute");
+    expect(result["2027-01-02"]).toEqual({ link: true });
+    expect(result["2027-01-01"]).toEqual({ muted: true });
+  });
+
+  test("a link blends between the days either side", () => {
+    const marks = {
+      "2027-01-01": { color: "red" },
+      "2027-01-03": { color: "blue", tint: true },
+    };
+    expect(linkEnds(marks, "2027-01-01", "2027-01-03")).toEqual({
+      from: { color: "red", tint: false },
+      to: { color: "blue", tint: true },
+    });
+    expect(linkEnds({}, "2027-01-01", "2027-01-03")).toEqual({
+      from: null,
+      to: null,
+    });
   });
 });

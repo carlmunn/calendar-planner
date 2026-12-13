@@ -4,6 +4,16 @@ import Legend from "./Legend";
 import Notes from "./Notes";
 import TimeZones from "./TimeZones";
 import ResetMenu from "./ResetMenu";
+import SavedMenu from "./SavedMenu";
+import {
+  findCalendar,
+  putCalendar,
+  readSavedList,
+  removeCalendar,
+  setCurrent,
+  withoutPreferences,
+  writeSavedList,
+} from "./savedCalendars";
 import About from "./About";
 import SharedBanner from "./SharedBanner";
 import useDragSelect from "./useDragSelect";
@@ -18,6 +28,7 @@ import {
   applyToolToRange,
   mutePastDates,
   clearMarkField,
+  colourTool,
 } from "./marks";
 import {
   readShareObject,
@@ -91,7 +102,6 @@ const saveSettings = function (settings) {
 
 const MAX_MONTHS = 24;
 const COLOUR_IDS = MARK_COLOURS.map((c) => c.id);
-const KNOWN_TOOLS = ["none", "mute", "erase", ...COLOUR_IDS];
 
 const restoreCount = function (value, fallback) {
   const count = Math.floor(Number(value));
@@ -135,16 +145,12 @@ const useSystemDark = function () {
   return dark;
 };
 
-const restoreTool = function (value) {
-  return KNOWN_TOOLS.includes(value) ? value : "none";
-};
-
 const LEGEND_IDS = [...COLOUR_IDS, "mute"];
 
 const toolName = function (tool) {
   const colour = MARK_COLOURS.find((c) => c.id === tool);
   if (colour) return colour.label;
-  return tool === "mute" ? "Mute" : "Erase";
+  return { mute: "Mute", link: "Link", erase: "Erase" }[tool];
 };
 
 const restoreLegend = function (value) {
@@ -172,7 +178,10 @@ const restoreMarks = function (value) {
     return setMarkForDate(
       acc,
       key,
-      buildMark(restoreColour(mark.color), mark.muted),
+      buildMark(restoreColour(mark.color), mark.muted, {
+        tint: mark.tint,
+        link: mark.link,
+      }),
     );
   }, {});
 };
@@ -217,6 +226,7 @@ const restoreSavedState = function (saved, defaults) {
     intervalValue: saved.intervalValue ?? defaults.intervalValue,
     intervalUnit: saved.intervalUnit || defaults.intervalUnit,
     showToday: saved.showToday ?? false,
+    tint: saved.tint ?? false,
     marks: restoreMarks(saved.marks),
     notes: restoreNotes(saved.notes),
     showNotes: saved.showNotes ?? false,
@@ -224,7 +234,10 @@ const restoreSavedState = function (saved, defaults) {
     showZones: saved.showZones ?? false,
     legend: restoreLegend(saved.legend),
     showLegend: saved.showLegend ?? false,
-    activeTool: restoreTool(saved.activeTool),
+    // each visit starts with no marking tool, so a tool left on last
+    // time can't change dates by accident
+    //
+    activeTool: "none",
   };
 };
 
@@ -298,6 +311,7 @@ export default function CalApp(props) {
   let [legend, setLegend] = useState(initial.legend);
   let [showLegend, setShowLegend] = useState(initial.showLegend);
   let [activeTool, setActiveTool] = useState(initial.activeTool);
+  let [tint, setTint] = useState(initial.tint ?? false);
   // someone opening a shared link has come to read the calendar, so the
   // settings start hidden; their own show/hide choice is left as it was
   //
@@ -315,46 +329,19 @@ export default function CalApp(props) {
   const intervalFromKey = format(intervalFrom, "yyyy-MM-dd");
   const intervalStep = normaliseIntervalValue(intervalValue);
 
-  // While a shared calendar is open, only display preferences are saved,
-  // so the user's own calendar is untouched until they choose "Keep this".
+  // Everything that belongs to this calendar (not to the browser), as
+  // saved in localStorage and in the Saved list.
   //
-  useEffect(
-    function () {
-      const preferences = { theme, showSettings };
-      if (viewingShared) {
-        saveSettings({ ...saved, theme });
-        return;
-      }
-      saveSettings({
-        count,
-        start: startKey,
-        intervalFrom: intervalFromKey,
-        intervalsEnabled,
-        intervalValue,
-        intervalUnit,
-        showToday,
-        activeTool,
-        marks,
-        notes,
-        showNotes,
-        zones,
-        showZones,
-        legend,
-        showLegend,
-        ...preferences,
-      });
-    },
-    [
-      saved,
-      viewingShared,
+  const calendarData = useMemo(
+    () => ({
       count,
-      activeTool,
-      startKey,
-      intervalFromKey,
+      start: startKey,
+      intervalFrom: intervalFromKey,
       intervalsEnabled,
       intervalValue,
       intervalUnit,
       showToday,
+      tint,
       marks,
       notes,
       showNotes,
@@ -362,12 +349,130 @@ export default function CalApp(props) {
       showZones,
       legend,
       showLegend,
-      theme,
-      showSettings,
+    }),
+    [
+      count,
+      startKey,
+      intervalFromKey,
+      intervalsEnabled,
+      intervalValue,
+      intervalUnit,
+      showToday,
+      tint,
+      marks,
+      notes,
+      showNotes,
+      zones,
+      showZones,
+      legend,
+      showLegend,
     ],
   );
 
+  // While a shared calendar is open, only display preferences are saved,
+  // so the user's own calendar is untouched until they choose "Keep this".
+  //
+  useEffect(
+    function () {
+      if (viewingShared) {
+        saveSettings({ ...saved, theme });
+        return;
+      }
+      saveSettings({ ...calendarData, theme, showSettings });
+    },
+    [saved, viewingShared, calendarData, theme, showSettings],
+  );
+
+  const [savedList, setSavedList] = useState(readSavedList);
+
+  // The list is read from storage each time, not from state, so a save
+  // followed straight away by a switch sees the save.
+  //
+  const commitSavedList = function (list) {
+    writeSavedList(list);
+    setSavedList(list);
+  };
+
+  const putIntoList = function (list, entry) {
+    return putCalendar(list, { ...entry, now: new Date(), makeId: makeNoteId });
+  };
+
+  const handleSaveCurrent = function (name) {
+    const list = readSavedList();
+    const result = putIntoList(list, {
+      id: list.currentId,
+      name,
+      data: calendarData,
+    });
+    commitSavedList(result.list);
+  };
+
+  // A shared calendar is saved as a copy without leaving the user's own
+  // calendar's entry; otherwise the new entry becomes the open one.
+  //
+  const handleSaveAsNew = function (name) {
+    const result = putIntoList(readSavedList(), { name, data: calendarData });
+    commitSavedList(
+      viewingShared ? result.list : setCurrent(result.list, result.id),
+    );
+  };
+
+  // Saves the open calendar back to its entry, then reopens the app on
+  // the other one. While a shared link is open, the user's own calendar
+  // is still the one in storage, so that is what gets saved back.
+  //
+  const switchCalendar = function (data, id) {
+    let list = readSavedList();
+    if (list.currentId) {
+      const own = viewingShared ? withoutPreferences(saved) : calendarData;
+      list = putIntoList(list, {
+        id: list.currentId,
+        name: "",
+        data: own,
+      }).list;
+    }
+    writeSavedList(setCurrent(list, id));
+    saveSettings({ ...data, theme, showSettings });
+    clearShareFromAddress();
+    props.onSwitchCalendar();
+  };
+
+  const handleOpenSaved = function (id) {
+    const entry = findCalendar(readSavedList(), id);
+    if (entry) switchCalendar(entry.data, id);
+  };
+
+  const handleNewCalendar = function () {
+    switchCalendar({}, null);
+  };
+
+  const handleDeleteSaved = function (id) {
+    commitSavedList(removeCalendar(readSavedList(), id));
+  };
+
+  // Keeping a shared calendar replaces the user's own, so the saved
+  // entry that was open gets its last changes first and is then left,
+  // and the kept calendar starts out unsaved.
+  //
+  // Hiding the settings also puts the marking tool away: its toolbar is
+  // hidden, and while a tool is on, hovering a day shows no popup.
+  //
+  const handleSettingsToggle = function () {
+    if (showSettings) setActiveTool("none");
+    setShowSettings(!showSettings);
+  };
+
   const handleKeepShared = function () {
+    let list = readSavedList();
+    if (list.currentId) {
+      const own = withoutPreferences(saved);
+      list = putIntoList(list, {
+        id: list.currentId,
+        name: "",
+        data: own,
+      }).list;
+      commitSavedList(setCurrent(list, null));
+    }
     clearShareFromAddress();
     setViewingShared(false);
   };
@@ -485,10 +590,13 @@ export default function CalApp(props) {
     setIntervalUnit(defaults.intervalUnit);
     setShowToday(false);
     setActiveTool("none");
+    setTint(false);
   };
 
   const handleReset = function (parts) {
-    if (parts.colours) setMarks((current) => clearMarkField(current, "color"));
+    if (parts.colours) {
+      setMarks((current) => clearMarkField(current, ["color", "tint", "link"]));
+    }
     if (parts.muted) setMarks((current) => clearMarkField(current, "muted"));
     if (parts.notes) setNotes([]);
     if (parts.zones) setZones([]);
@@ -535,7 +643,8 @@ export default function CalApp(props) {
 
   const swatchLabel = function (colour) {
     const meaning = legend[colour.id]?.trim();
-    return meaning ? `${colour.label}: ${meaning}` : colour.label;
+    const label = tint ? `${colour.label} (tint)` : colour.label;
+    return meaning ? `${label}: ${meaning}` : label;
   };
   const [hoveredNoteDate, setHoveredNoteDate] = useState(null);
   const [pinnedDate, setPinnedDate] = useState(null);
@@ -604,17 +713,14 @@ export default function CalApp(props) {
   const handleRangeSelect = useCallback(
     function (anchorKey, endKey) {
       if (activeTool === "none") return;
+      const tool = COLOUR_IDS.includes(activeTool)
+        ? colourTool(activeTool, tint)
+        : activeTool;
       setMarks((current) =>
-        applyToolToRange(
-          current,
-          anchorKey,
-          endKey,
-          activeTool,
-          intervalDateKeys,
-        ),
+        applyToolToRange(current, anchorKey, endKey, tool, intervalDateKeys),
       );
     },
-    [activeTool, intervalDateKeys],
+    [activeTool, tint, intervalDateKeys],
   );
 
   // keyboard activation (Enter/Space) marks a single day; pointer
@@ -689,7 +795,7 @@ export default function CalApp(props) {
   );
 
   const markList = Object.values(marks);
-  const hasColours = markList.some((mark) => mark.color);
+  const hasColours = markList.some((mark) => mark.color || mark.link);
   const hasMuted = markList.some((mark) => mark.muted);
   // unused colours keep their saved meaning; it shows again once used
   //
@@ -723,6 +829,16 @@ export default function CalApp(props) {
           <span className="app-copy-status" role="status">
             {copyStatus}
           </span>
+          <SavedMenu
+            calendars={savedList.calendars}
+            currentId={savedList.currentId}
+            viewingShared={viewingShared}
+            onSave={handleSaveCurrent}
+            onSaveAsNew={handleSaveAsNew}
+            onOpen={handleOpenSaved}
+            onNew={handleNewCalendar}
+            onDelete={handleDeleteSaved}
+          />
           <button type="button" className="bar-button" onClick={handleCopyLink}>
             Copy link
           </button>
@@ -749,7 +865,7 @@ export default function CalApp(props) {
             className="bar-button"
             aria-expanded={showSettings}
             aria-controls="cal-settings"
-            onClick={() => setShowSettings((current) => !current)}
+            onClick={handleSettingsToggle}
           >
             {showSettings ? "Hide settings" : "Show settings"}
           </button>
@@ -872,7 +988,9 @@ export default function CalApp(props) {
               Mark dates
             </h3>
             <div className="mark-bar">
-              <div className="mark-tools">
+              <div
+                className={tint ? "mark-tools mark-tools-tinted" : "mark-tools"}
+              >
                 <button
                   type="button"
                   className="mark-tool mark-tool-text"
@@ -892,6 +1010,24 @@ export default function CalApp(props) {
                     onClick={() => handleToolSelect(colour.id)}
                   />
                 ))}
+                <button
+                  type="button"
+                  className="mark-tool mark-tool-text mark-tool-tint"
+                  title="Paint a softer shade of each colour"
+                  aria-pressed={tint}
+                  onClick={() => setTint((current) => !current)}
+                >
+                  Tint
+                </button>
+                <button
+                  type="button"
+                  className="mark-tool mark-tool-text mark-tool-link"
+                  title="Blend the day before into the day after, e.g. a travel day"
+                  aria-pressed={activeTool === "link"}
+                  onClick={() => handleToolSelect("link")}
+                >
+                  Link
+                </button>
                 <button
                   type="button"
                   className="mark-tool mark-tool-text mark-tool-mute"
@@ -924,11 +1060,13 @@ export default function CalApp(props) {
             <p className="mark-hint">
               {activeTool === "mute"
                 ? "Click a date to mute it. Dragging across dates mutes only the ones with no colour or interval. Pick Off when done."
-                : toolActive
-                  ? activeTool === "erase"
-                    ? "Click or drag across dates to remove their colour. Muted dates stay muted. Pick Off when done."
-                    : "Click a date to toggle, or drag across dates to mark a range. Pick Off when done."
-                  : "Pick a colour, Mute or Erase, then click or drag across dates."}
+                : activeTool === "link"
+                  ? "Click a date to blend the colour of the day before into the day after. Pick Off when done."
+                  : toolActive
+                    ? activeTool === "erase"
+                      ? "Click or drag across dates to remove their colour or link. Muted dates stay muted. Pick Off when done."
+                      : "Click a date to toggle, or drag across dates to mark a range. Pick Off when done."
+                    : "Pick a colour, Link, Mute or Erase, then click or drag across dates. Tint paints softer shades."}
             </p>
           </div>
           <div className="settings-footer">
@@ -948,6 +1086,7 @@ export default function CalApp(props) {
         className={[
           "months",
           toolActive && "marking",
+          dragFrom && "dragging",
           pinnedDate && "has-pinned",
         ]
           .filter(Boolean)
@@ -967,6 +1106,8 @@ export default function CalApp(props) {
           }
           showToday={showToday}
           onLabelChange={handleLegendChange}
+          activeTool={activeTool}
+          onToolSelect={handleToolSelect}
           onHide={() => setShowLegend(false)}
         />
       )}

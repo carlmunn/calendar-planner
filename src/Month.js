@@ -9,6 +9,7 @@ import {
 } from "date-fns";
 
 import { describeZoneChange } from "./zoneChanges";
+import { linkEnds } from "./marks";
 
 const NO_MARKS = {};
 
@@ -18,6 +19,8 @@ const dayStateClassNames = function (cellDate, state) {
   if (state.showToday && isToday(cellDate)) names.push("day-today");
   if (state.inDragRange) names.push("day-in-range");
   if (state.color) names.push("day-colored", `day-color-${state.color}`);
+  if (state.color && state.tint) names.push("day-tint");
+  if (state.link) names.push("day-link", ...linkToClassNames(state.linkEnds));
   if (state.muted) names.push("day-muted");
   if (state.notes) names.push("day-has-note");
   if (state.zones) names.push("day-zone-change");
@@ -76,13 +79,49 @@ const renderTip = function (cellDate, info) {
   );
 };
 
+// The CSS colour for one end of a link day. The colours themselves stay
+// in styles.css; this only names which token to use.
+//
+const linkEndColour = function (end) {
+  if (!end) return "transparent";
+  const colour = `var(--cal-mark-${end.color})`;
+  if (!end.tint) return colour;
+  return `color-mix(in srgb, ${colour} var(--cal-tint-amount), var(--cal-bg))`;
+};
+
+// The day number sits on the right half, so it takes the text colour
+// of the colour the link blends into (see td.day-link-to-* in CSS).
+//
+const linkToClassNames = function (ends) {
+  const to = ends?.to;
+  if (!to) return [];
+  return to.tint ? ["day-link-to-tint"] : [`day-link-to-${to.color}`];
+};
+
+const linkStyle = function (ends) {
+  return {
+    "--link-from": linkEndColour(ends.from),
+    "--link-to": linkEndColour(ends.to),
+  };
+};
+
+const describeEnd = function (end) {
+  if (!end) return "nothing";
+  return end.tint ? `${end.color} tint` : end.color;
+};
+
 const describeDay = function (cellDate, state) {
   const parts = [format(cellDate, "EEEE d MMMM yyyy")];
   if (isToday(cellDate)) parts.push("today");
   if (state.isInterval) parts.push("interval");
   if (state.color) {
     const meaning = state.legend?.[state.color]?.trim();
-    parts.push(meaning ? `${state.color}: ${meaning}` : state.color);
+    const name = state.tint ? `${state.color} tint` : state.color;
+    parts.push(meaning ? `${name}: ${meaning}` : name);
+  }
+  if (state.link) {
+    const { from, to } = state.linkEnds;
+    parts.push(`link from ${describeEnd(from)} to ${describeEnd(to)}`);
   }
   if (state.muted) {
     const meaning = state.legend?.mute?.trim();
@@ -187,6 +226,15 @@ export default function Month(props) {
       showToday: props.showToday,
       inDragRange: isInDragRange(dateKey),
       color: mark?.color,
+      tint: !!mark?.tint,
+      link: !!mark?.link,
+      linkEnds:
+        mark?.link &&
+        linkEnds(
+          marks,
+          format(addDays(cellDate, -1), "yyyy-MM-dd"),
+          format(addDays(cellDate, 1), "yyyy-MM-dd"),
+        ),
       muted: !!mark?.muted,
       notes: notesByDate[dateKey],
       zones: zonesByDate[dateKey],
@@ -201,6 +249,7 @@ export default function Month(props) {
       <td
         key={`d-${dayNum}`}
         className={cNames.join(" ")}
+        style={state.link ? linkStyle(state.linkEnds) : undefined}
         onPointerEnter={info && ((evt) => handleNoteHover(evt, dateKey))}
         onPointerLeave={info && ((evt) => handleNoteHover(evt, null))}
       >

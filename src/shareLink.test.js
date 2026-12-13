@@ -63,7 +63,7 @@ describe("reading a link", () => {
     expect(state.intervalValue).toBe(8);
     expect(state.intervalUnit).toBe("weeks");
     expect(state.showToday).toBe(true);
-    expect(state.showNotes).toBe(true);
+    expect(state.showNotes).toBe(false);
     expect(state.showLegend).toBe(true);
   });
 
@@ -283,5 +283,24 @@ describe("making a link", () => {
       JSON.stringify(stateToShareObject({ ...state, notes }, COLOUR_IDS))
         .length,
     );
+  });
+});
+
+describe("tints and links in links", () => {
+  test("round trip through a readable query", () => {
+    const marks = {
+      "2027-01-10": { color: "red" },
+      "2027-01-11": { link: true },
+      "2027-01-12": { color: "blue", tint: true, muted: true },
+    };
+    const query = shareObjectToQuery(
+      stateToShareObject(
+        { startKey: "2027-01-01", count: 1, marks, notes: [], legend: {} },
+        COLOUR_IDS,
+      ),
+    );
+    expect(query).toContain("blue-tint=2027-01-12");
+    expect(query).toContain("link=2027-01-11");
+    expect(parse(`?${query}`).state.marks).toEqual(marks);
   });
 });

@@ -23,6 +23,8 @@ Every parameter is optional. Unknown parameters are ignored.
 | `start`          | First date shown, `yyyy-MM-dd`. The calendar starts at that month. | `start=2027-01-01`                  |
 | `months`         | How many months after the start month to show, 1 to 24. The start month is always shown as well, so `months=2` shows January, February and March. | `months=2` |
 | `red` `orange` `yellow` `green` `blue` `pink` `brown` | Dates to colour. Comma-separated dates and/or `from..to` ranges (inclusive). Dates can be shortened, see below. | `red=2027-01-10..20,02-03` |
+| `red-tint` … `brown-tint` | A softer shade of a colour, for related dates that don't need their own meaning (e.g. Christmas Day inside a red trip). Same format as colours; shares the colour's legend entry. | `red-tint=2026-12-25` |
+| `link`           | Travel days: each date blends the colour of the day before into the day after (transparent where a neighbour has no colour). Same format as colours. | `link=2027-01-12` |
 | `mute`           | Dates to grey out (not relevant, unavailable). Same format as colours. | `mute=2027-01-01..2027-01-05`      |
 | `legend.<name>`  | What a colour means. `<name>` is a colour or `mute`.        | `legend.red=Trip`, `legend.mute=Away`    |
 | `note`           | A note on a date: `yyyy-MM-dd~text`, at most 200 characters (longer notes are cut). Repeat the parameter for more notes. | `note=2027-01-12~Flight+to+Sydney` |
@@ -65,6 +67,7 @@ For a lot of data, put JSON in the fragment instead: `#data=` followed by the UR
     "yellow": ["2027-02-14"]
   },
   "mute": ["2027-01-01..2027-01-05"],
+  "link": ["2027-01-09"],
   "legend": { "red": "Trip", "yellow": "Birthday" },
   "notes": [{ "date": "2027-01-12", "text": "Flight to Sydney 08:40" }],
   "zones": [{ "date": "2027-01-13", "from": "Europe/London", "to": "Australia/Sydney" }],

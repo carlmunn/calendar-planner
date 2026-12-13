@@ -12,6 +12,8 @@ Most calendar apps show one month at a time and hide everything inside events. T
 
 - **Multi-month view.** Show 1 to 24 months from any start month. Weeks start on Monday.
 - **Colour marking.** Pick a colour and click a date, or drag across a range. Seven colours, chosen to be easy to tell apart, with readable text on every fill.
+- **Tints.** Turn on **Tint** to paint a softer shade of any colour: same group and legend entry, but easy to tell apart (e.g. Christmas Day inside a trip).
+- **Link (travel days).** A linked date blends the colour of the day before into the day after, with a sharp change just past the middle, so a travel day reads as moving from one place to the next.
 - **Mute.** Grey out dates that aren't relevant or available. A single click mutes any date. Dragging across a range, and "Mute past dates", only mute dates with no colour or interval, so marked days stay visible.
 - **Erase.** Remove colours from dates by clicking or dragging. Muted dates stay muted.
 - **Intervals.** Highlight a repeating date, e.g. every 8 weeks from a date you choose, plus the 3 repeats before it. Off by default.
@@ -21,7 +23,8 @@ Most calendar apps show one month at a time and hide everything inside events. T
 - **Time zones.** Hidden until you click "Add time zones". Record the day you arrive in a new time zone (e.g. Hong Kong → Auckland). A small bar marks the change between that day and the one before, and hovering the day shows the zones and the clock shift (+5 h), allowing for daylight saving.
 - **Reset.** Clear colours, muted dates, notes, legend labels or settings, in any combination.
 - **Hide settings.** Collapse the settings panel to a single bar when you just want to look at the calendar.
-- **Share by link.** "Copy link" puts the whole calendar in a URL. Opening it doesn't touch the viewer's own saved calendar unless they choose "Keep this".
+- **Share by link.** "Copy link" puts the whole calendar in a URL. It opens as just the calendar and legend (notes stay behind "Show notes" and in the date popups), and doesn't touch the viewer's own calendar unless they choose "Keep this".
+- **Saved calendars.** The **Saved** menu keeps named calendars in the browser. Switching saves the open one first, like tabs; an unsaved calendar asks for a name before you leave it.
 - **Version.** The About panel shows the git commit the page was built from, its date and how long ago that was, so you can tell whether the deployed site is current.
 - **Light and dark themes.** Follows your system setting until you pick one with the theme button.
 - **Saved in the browser.** Everything is kept in `localStorage`. There is no account and no backend.
@@ -43,7 +46,7 @@ The app runs at http://localhost:3000.
 | `pnpm build` | Production build in `build/`         |
 | `pnpm test`  | Unit tests (marks, intervals, links) |
 
-In development, add `?preset=<name>` to the address to load a test calendar: `empty`, `legend`, `intervals` or `full`. `?preset=restore` puts back the calendar you had before. See `src/debugPresets.js`.
+In development, add `?preset=<name>` to the address to load a test calendar: `empty`, `legend`, `intervals`, `full`, `marks` or `saved`. `?preset=restore` puts back the calendar you had before. See `src/debugPresets.js`.
 
 The project also runs on CodeSandbox, imported from this repository.
 
@@ -95,6 +98,8 @@ src/
   Legend.js         colour legend
   Notes.js          notes list and form
   ResetMenu.js      reset options
+  SavedMenu.js      Saved menu: save, switch and delete calendars
+  savedCalendars.js the saved calendars list in localStorage
   useDragSelect.js  click-and-drag date selection
 ```
 

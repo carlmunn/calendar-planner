@@ -1,11 +1,14 @@
 import { addMonths, format, setDate, startOfMonth } from "date-fns";
 
+import { SAVED_KEY } from "./savedCalendars";
+
 // Dev-only saved calendars for checking the UI without filling it in by
 // hand. Open the dev server with ?preset=<name> (e.g. ?preset=full): the
 // preset replaces the saved calendar, then the parameter is removed so a
-// reload keeps whatever you change. The calendar it replaced is kept
-// under BACKUP_KEY; ?preset=restore puts it back. Dates are relative to
-// the current month so presets never go stale.
+// reload keeps whatever you change. A preset also replaces the Saved
+// list (empty unless the preset has one). The calendar and list it
+// replaced are kept under BACKUP_KEY; ?preset=restore puts them back.
+// Dates are relative to the current month so presets never go stale.
 //
 
 const STORAGE_KEY = "cal-app:v1";
@@ -110,7 +113,50 @@ const PRESETS = {
     ],
     showZones: true,
   }),
+
+  // tints next to their colours, and travel-day links between colours,
+  // into nothing, and from nothing
+  //
+  marks: () => ({
+    ...base(),
+    showToday: true,
+    marks: {
+      ...runOf(0, 1, 3, { color: "green" }),
+      ...runOf(0, 4, 5, { color: "green", tint: true }),
+      [dayIn(0, 6)]: { link: true },
+      ...runOf(0, 7, 9, { color: "blue" }),
+      [dayIn(0, 10)]: { color: "blue", tint: true },
+      [dayIn(0, 11)]: { link: true },
+      [dayIn(0, 15)]: { link: true },
+      ...runOf(0, 16, 17, { color: "orange" }),
+      [dayIn(0, 18)]: { link: true, muted: true },
+      [dayIn(0, 24)]: { color: "red" },
+      [dayIn(0, 25)]: { color: "red", tint: true },
+    },
+    legend: { green: "New Zealand", blue: "Hong Kong", orange: "London" },
+    showLegend: true,
+  }),
 };
+
+// Saved lists for presets that need one; every other preset gets an
+// empty list.
+//
+const SAVED_LISTS = {
+  saved: () => ({
+    currentId: "s1",
+    calendars: [
+      { id: "s1", name: "NZ trip", data: PRESETS.full(), savedAt: now() },
+      { id: "s2", name: "Travel days", data: PRESETS.marks(), savedAt: now() },
+      { id: "s3", name: "Roster", data: PRESETS.intervals(), savedAt: now() },
+    ],
+  }),
+};
+
+function now() {
+  return new Date().toISOString();
+}
+
+PRESETS.saved = PRESETS.full;
 
 const removePresetParam = function (params) {
   params.delete("preset");
@@ -119,21 +165,33 @@ const removePresetParam = function (params) {
   window.history.replaceState(null, "", url + window.location.hash);
 };
 
+const putOrRemove = function (key, value) {
+  if (value === null || value === undefined) localStorage.removeItem(key);
+  else localStorage.setItem(key, value);
+};
+
 const restoreBackup = function () {
   const backup = localStorage.getItem(BACKUP_KEY);
-  if (backup === null) localStorage.removeItem(STORAGE_KEY);
-  else localStorage.setItem(STORAGE_KEY, backup);
+  if (backup === null) return;
+  const { calendar, saved } = JSON.parse(backup);
+  putOrRemove(STORAGE_KEY, calendar);
+  putOrRemove(SAVED_KEY, saved);
   localStorage.removeItem(BACKUP_KEY);
 };
 
 // Keeps the first backup only, so loading presets one after another
 // doesn't overwrite the real calendar's copy with a preset.
 //
-const savePreset = function (state) {
+const savePreset = function (state, list) {
   if (localStorage.getItem(BACKUP_KEY) === null) {
-    localStorage.setItem(BACKUP_KEY, localStorage.getItem(STORAGE_KEY) ?? "{}");
+    const backup = {
+      calendar: localStorage.getItem(STORAGE_KEY),
+      saved: localStorage.getItem(SAVED_KEY),
+    };
+    localStorage.setItem(BACKUP_KEY, JSON.stringify(backup));
   }
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  localStorage.setItem(SAVED_KEY, JSON.stringify(list));
 };
 
 export const applyDebugPreset = function () {
@@ -151,7 +209,8 @@ export const applyDebugPreset = function () {
       );
       return;
     }
-    savePreset(preset());
+    const list = SAVED_LISTS[name]?.() ?? { calendars: [], currentId: null };
+    savePreset(preset(), list);
   } catch (error) {
     console.warn("Couldn't load the preset", error);
   }

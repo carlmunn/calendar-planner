@@ -2,26 +2,56 @@ import { eachDayOfInterval, format, parseISO, subDays } from "date-fns";
 
 const NO_DATES = new Set();
 
-export const buildMark = function (color, muted) {
+// A mark's fill is a colour (optionally its lighter tint) or a link,
+// which blends the day before into the day after. Muted is separate, so
+// muting a date keeps its fill underneath.
+//
+export const buildMark = function (color, muted, extras = {}) {
   const mark = {};
   if (color) mark.color = color;
+  if (color && extras.tint) mark.tint = true;
+  if (!color && extras.link) mark.link = true;
   if (muted) mark.muted = true;
   return mark;
 };
 
-// A tool is "mute" or a colour id. Colour and muted are kept independently,
-// so muting a coloured date keeps its colour underneath.
+const TINT_SUFFIX = "-tint";
+
+// A colour tool is a colour id, or "<id>-tint" for its lighter shade.
+// The other tools are "mute", "erase" and "link".
 //
+export const colourTool = function (color, tint) {
+  return tint ? `${color}${TINT_SUFFIX}` : color;
+};
+
+const parseColourTool = function (tool) {
+  const tint = tool.endsWith(TINT_SUFFIX);
+  return { color: tint ? tool.slice(0, -TINT_SUFFIX.length) : tool, tint };
+};
+
+const fillOf = function (mark) {
+  return { tint: mark.tint, link: mark.link };
+};
+
 export const markHasTool = function (mark, tool) {
   if (!mark) return false;
-  return tool === "mute" ? !!mark.muted : mark.color === tool;
+  if (tool === "mute") return !!mark.muted;
+  if (tool === "link") return !!mark.link;
+  const { color, tint } = parseColourTool(tool);
+  return mark.color === color && !!mark.tint === tint;
 };
 
 export const applyToolToMark = function (mark = {}, tool, on) {
   if (tool === "erase") return buildMark(null, mark.muted);
-  if (tool === "mute") return buildMark(mark.color, on);
-  if (on) return buildMark(tool, mark.muted);
-  return buildMark(mark.color === tool ? null : mark.color, mark.muted);
+  if (tool === "mute") return buildMark(mark.color, on, fillOf(mark));
+  if (tool === "link") {
+    if (on) return buildMark(null, mark.muted, { link: true });
+    return buildMark(mark.color, mark.muted, { tint: mark.tint });
+  }
+  const { color, tint } = parseColourTool(tool);
+  if (on) return buildMark(color, mark.muted, { tint });
+  if (!markHasTool(mark, tool)) return mark;
+  return buildMark(null, mark.muted);
 };
 
 export const setMarkForDate = function (marks, dateKey, mark) {
@@ -43,7 +73,8 @@ export const dateKeysBetween = function (fromKey, toKey) {
 // keep showing. A single click still mutes whatever is clicked.
 //
 const isPlainDate = function (marks, intervalDateKeys, key) {
-  return !marks[key]?.color && !intervalDateKeys.has(key);
+  const mark = marks[key];
+  return !mark?.color && !mark?.link && !intervalDateKeys.has(key);
 };
 
 const applyToolToKeys = function (marks, keys, tool, on) {
@@ -93,9 +124,24 @@ export const mutePastDates = function (
   return applyToolToKeys(marks, keys, "mute", true);
 };
 
-export const clearMarkField = function (marks, field) {
+// fields is one field name or a list, e.g. ["color", "tint", "link"]
+//
+export const clearMarkField = function (marks, fields) {
+  const names = [].concat(fields);
   return Object.keys(marks).reduce((acc, key) => {
-    const { [field]: _removed, ...rest } = marks[key];
+    const rest = { ...marks[key] };
+    names.forEach((name) => delete rest[name]);
     return setMarkForDate(acc, key, rest);
   }, marks);
+};
+
+// The fill a link day blends between: the colours of the days either
+// side, or null where there is none (drawn as transparent).
+//
+export const linkEnds = function (marks, previousKey, nextKey) {
+  const end = function (mark) {
+    if (!mark?.color) return null;
+    return { color: mark.color, tint: !!mark.tint };
+  };
+  return { from: end(marks[previousKey]), to: end(marks[nextKey]) };
 };

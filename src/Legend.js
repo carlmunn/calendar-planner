@@ -1,16 +1,32 @@
 const MAX_LABEL_LENGTH = 40;
 
+// A swatch with a tool (a colour or mute) is a button that picks that
+// tool for marking dates; the others only show the colour.
+//
 function LegendRow(props) {
-  const { swatchClass, name, children } = props;
+  const { swatchClass, name, tool, activeTool, onToolSelect, children } = props;
+
+  const toolLabel = tool === "mute" ? "Mute dates" : `Mark dates with ${name}`;
 
   return (
     <li className="legend-row">
-      <span
-        className={`legend-swatch ${swatchClass}`}
-        role="img"
-        aria-label={name}
-        title={name}
-      />
+      {tool ? (
+        <button
+          type="button"
+          className={`legend-swatch legend-swatch-button ${swatchClass}`}
+          aria-label={toolLabel}
+          title={toolLabel}
+          aria-pressed={activeTool === tool}
+          onClick={() => onToolSelect(tool)}
+        />
+      ) : (
+        <span
+          className={`legend-swatch ${swatchClass}`}
+          role="img"
+          aria-label={name}
+          title={name}
+        />
+      )}
       {children}
     </li>
   );
@@ -20,7 +36,13 @@ function EditableRow(props) {
   const { id, name, swatchClass, labels, onLabelChange } = props;
 
   return (
-    <LegendRow swatchClass={swatchClass} name={name}>
+    <LegendRow
+      swatchClass={swatchClass}
+      name={name}
+      tool={id}
+      activeTool={props.activeTool}
+      onToolSelect={props.onToolSelect}
+    >
       <input
         type="text"
         className="legend-input"
@@ -43,6 +65,8 @@ export default function Legend(props) {
     intervalText,
     showToday,
     onLabelChange,
+    activeTool,
+    onToolSelect,
     onHide,
   } = props;
   const hasMarks = colours.length > 0 || showMuted;
@@ -69,6 +93,8 @@ export default function Legend(props) {
             swatchClass={`mark-swatch-${colour.id}`}
             labels={labels}
             onLabelChange={onLabelChange}
+            activeTool={activeTool}
+            onToolSelect={onToolSelect}
           />
         ))}
         {showMuted && (
@@ -78,6 +104,8 @@ export default function Legend(props) {
             swatchClass="legend-swatch-muted"
             labels={labels}
             onLabelChange={onLabelChange}
+            activeTool={activeTool}
+            onToolSelect={onToolSelect}
           />
         )}
         {intervalText && (

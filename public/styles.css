@@ -56,6 +56,8 @@
   /* mark fills are the same in both themes, so their text stays fixed */
   /* */
   --cal-mark-ink-light: #ffffff;
+  /* how much of the colour a tint keeps, mixed into the card colour */
+  --cal-tint-amount: 45%;
   --cal-mark-ink-dark: #1f2430;
 }
 
@@ -285,6 +287,23 @@ ul {
   .mark-tool-erase {
     border-style: dashed;
     border-color: var(--cal-muted);
+  }
+
+  .mark-tools-tinted .mark-swatch {
+    background: color-mix(
+      in srgb,
+      var(--swatch-bg) var(--cal-tint-amount),
+      var(--cal-bg)
+    );
+    border-color: var(--cal-border);
+  }
+
+  .mark-tool-link {
+    background-image: linear-gradient(
+      to right,
+      color-mix(in srgb, var(--cal-mark-brown) 35%, var(--cal-bg)) 0 46%,
+      color-mix(in srgb, var(--cal-mark-blue) 35%, var(--cal-bg)) 58% 100%
+    );
   }
 
   .reset-menu {
@@ -654,6 +673,55 @@ ul {
     --mark-ink: var(--cal-mark-ink-light);
   }
 
+  /* the lighter shade of a colour: same group, told apart at a glance */
+  /* */
+  td.day-colored.day-tint {
+    background-color: color-mix(
+      in srgb,
+      var(--mark-bg) var(--cal-tint-amount),
+      var(--cal-bg)
+    );
+
+    .day {
+      color: var(--cal-ink);
+    }
+  }
+
+  /* A link day (e.g. travelling) blends the day before into the day
+     after: mostly solid, with a short sharp change just past the middle.
+     Month.js sets --link-from and --link-to to colour tokens, or
+     transparent where a neighbour has no colour. */
+  /* */
+  td.day-link {
+    background-image: linear-gradient(
+      to right,
+      var(--link-from) 0 46%,
+      var(--link-to) 58% 100%
+    );
+
+    .day {
+      color: var(--cal-ink);
+      font-weight: 700;
+    }
+  }
+
+  td.day-link-to-red,
+  td.day-link-to-green,
+  td.day-link-to-brown {
+    .day {
+      color: var(--cal-mark-ink-light);
+    }
+  }
+
+  td.day-link-to-orange,
+  td.day-link-to-yellow,
+  td.day-link-to-blue,
+  td.day-link-to-pink {
+    .day {
+      color: var(--cal-mark-ink-dark);
+    }
+  }
+
   td.day-muted {
     background-color: var(--cal-muted-bg);
     background-image: repeating-linear-gradient(
@@ -745,7 +813,8 @@ ul {
   /* A day with notes or a legend meaning shows a popup on hover
      (mouse only) or when clicked to pin it (any device). While one is
      pinned, hover popups are off so only one cell carries the anchor
-     name. Anchor positioning with position: fixed escapes the month
+     name; they are off while dragging a range too, so they don't
+     cover the dates being marked. Anchor positioning with position: fixed escapes the month
      card's overflow: hidden. Browsers without it skip the popup; the
      notes list highlight and the cell's aria-label still name the note. */
   /* */
@@ -759,7 +828,7 @@ ul {
     }
 
     @media (hover: hover) and (pointer: fine) {
-      .months:not(.has-pinned):not(.marking) td.day-has-info:hover {
+      .months:not(.has-pinned):not(.dragging) td.day-has-info:hover {
         anchor-name: --note-day;
 
         .note-tip {
@@ -939,6 +1008,28 @@ ul {
 
   /* a finer, stronger hatch than the cells so it still reads at 12px */
   /* */
+  /* colour and Muted swatches pick that tool, like the toolbar */
+  /* */
+  .legend-swatch-button {
+    padding: 0;
+    border: 0;
+    cursor: pointer;
+
+    &:hover {
+      transform: scale(1.25);
+    }
+
+    &[aria-pressed="true"] {
+      outline: 2px solid var(--cal-ink);
+      outline-offset: 2px;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--cal-accent);
+      outline-offset: 2px;
+    }
+  }
+
   .legend-swatch-muted {
     background-color: var(--cal-muted-bg);
     background-image: repeating-linear-gradient(
@@ -1051,6 +1142,7 @@ ul {
     list-style: none;
 
     li.note {
+      position: relative;
       display: flex;
       flex-wrap: wrap;
       align-items: baseline;
@@ -1083,6 +1175,30 @@ ul {
   .note-actions {
     display: flex;
     gap: 6px;
+  }
+
+  /* With a mouse, Edit and Delete float over the end of the row only
+     while it is hovered or has focus, so the note text gets the full
+     width. Touch screens can't hover, so they keep the buttons inline. */
+  /* */
+  @media (hover: hover) {
+    .note-actions {
+      position: absolute;
+      top: 50%;
+      right: 8px;
+      padding-left: 24px;
+      background: linear-gradient(to right, transparent, var(--cal-bg) 20px);
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-50%);
+      transition: opacity 0.1s ease;
+    }
+
+    li.note:hover .note-actions,
+    li.note:focus-within .note-actions {
+      opacity: 1;
+      pointer-events: auto;
+    }
   }
 
   .marking {
@@ -1149,6 +1265,164 @@ ul {
 
   /* rarely used, so kept quiet until hovered or focused */
   /* */
+  /* Saved menu in the top bar */
+  /* */
+  .saved-menu {
+    position: relative;
+  }
+
+  .saved-panel {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: min(320px, calc(100vw - 32px));
+    padding: 12px;
+    background: var(--cal-bg);
+    border: 1px solid var(--cal-border);
+    border-radius: 8px;
+    box-shadow: 0 6px 20px rgba(16, 24, 40, 0.15);
+    text-align: left;
+    font-size: 13px;
+    color: var(--cal-ink);
+
+    label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--cal-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    p {
+      margin: 0;
+    }
+  }
+
+  .saved-form {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .saved-form-row {
+    display: flex;
+    gap: 6px;
+    width: 100%;
+
+    input {
+      flex: 1 1 auto;
+      min-width: 0;
+      padding: 5px 8px;
+      border: 1px solid var(--cal-border);
+      border-radius: 6px;
+      background: var(--cal-bg);
+      color: var(--cal-ink);
+      font: inherit;
+    }
+  }
+
+  .saved-warning {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 6px;
+    background: var(--cal-today-bg);
+    color: var(--cal-today-ink);
+  }
+
+  .saved-status:empty {
+    display: none;
+  }
+
+  .saved-status {
+    color: var(--cal-muted);
+  }
+
+  ul.saved-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    list-style: none;
+    max-height: 50vh;
+    overflow-y: auto;
+
+    li.saved-item {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      padding: 6px 0;
+      background: none;
+      border-top: 1px solid var(--cal-border);
+    }
+
+    li.saved-item-current .saved-name {
+      font-weight: 700;
+    }
+  }
+
+  .saved-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .saved-date,
+  .saved-open-label {
+    flex: none;
+    font-size: 12px;
+    color: var(--cal-muted);
+  }
+
+  .saved-panel .link-button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--cal-accent);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .saved-panel .saved-delete {
+    color: var(--cal-danger);
+  }
+
+  .saved-new {
+    align-self: flex-start;
+  }
+
+  /* the same button look as .mark-clear in the settings panel */
+  /* */
+  .saved-panel .mark-clear {
+    padding: 5px 12px;
+    border: 1px solid var(--cal-border);
+    border-radius: 6px;
+    background: var(--cal-bg);
+    color: var(--cal-ink);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--cal-muted);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--cal-accent);
+      outline-offset: 2px;
+    }
+  }
+
   .bar-button {
     padding: 2px 4px;
     border: 0;

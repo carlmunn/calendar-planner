@@ -9,7 +9,12 @@ import {
   startOfMonth,
 } from "date-fns";
 
-import { buildMark, dateKeysBetween, setMarkForDate } from "./marks";
+import {
+  buildMark,
+  colourTool,
+  dateKeysBetween,
+  setMarkForDate,
+} from "./marks";
 import { isZoneChange } from "./zoneChanges";
 import { canCompress, compressText } from "./linkCompression";
 
@@ -19,8 +24,8 @@ import { canCompress, compressText } from "./linkCompression";
 //
 //   {
 //     start: "2027-01-01", months: 6,
-//     colours: { red: ["2027-01-10..2027-01-20", "2027-02-03"] },
-//     mute: ["2027-02-01..2027-02-07"],
+//     colours: { red: ["2027-01-10..2027-01-20"], "red-tint": ["2027-02-03"] },
+//     mute: ["2027-02-01..2027-02-07"], link: ["2027-01-21"],
 //     notes: [{ date: "2027-01-12", text: "Flight" }],
 //     legend: { red: "Travel", mute: "Away" },
 //     zones: [{ date: "2027-01-12", from: "Europe/London", to: "Asia/Tokyo" }],
@@ -43,6 +48,7 @@ const QUERY_KEYS = [
   "every",
   "from",
   "today",
+  "link",
 ];
 // past this many characters a readable link gets unwieldy, so the
 // share link switches to a compressed (or JSON) form instead
@@ -169,16 +175,24 @@ const parseZoneParam = function (value, problems) {
   return change;
 };
 
+// each colour and its lighter tint ("red", "red-tint") are separate
+// lists in a link
+//
+const withTints = function (colourIds) {
+  return colourIds.flatMap((id) => [id, colourTool(id, true)]);
+};
+
 const isTrue = function (value) {
   return value === true || ["1", "true", "yes", "on"].includes(String(value));
 };
 
 const queryToShareObject = function (params, colourIds, problems) {
   const object = { colours: {}, legend: {}, notes: [], zones: [] };
+  const colourKeys = withTints(colourIds);
   params.forEach((value, key) => {
     // a repeated colour or mute adds to the earlier dates
     //
-    if (colourIds.includes(key)) {
+    if (colourKeys.includes(key)) {
       object.colours[key] = [...toList(object.colours[key]), ...toList(value)];
     }
     if (key.startsWith("legend.")) object.legend[key.slice(7)] = value;
@@ -195,6 +209,7 @@ const queryToShareObject = function (params, colourIds, problems) {
     if (params.has(key)) object[key] = params.get(key);
   });
   if (params.has("mute")) object.mute = params.getAll("mute").flatMap(toList);
+  if (params.has("link")) object.link = params.getAll("link").flatMap(toList);
   return object;
 };
 
@@ -214,7 +229,7 @@ const hasShareParams = function (params, colourIds) {
   return [...params.keys()].some(
     (key) =>
       QUERY_KEYS.includes(key) ||
-      colourIds.includes(key) ||
+      withTints(colourIds).includes(key) ||
       key.startsWith("legend."),
   );
 };
@@ -246,17 +261,30 @@ const buildMarks = function (object, colourIds, problems) {
     object.colours && typeof object.colours === "object" ? object.colours : {};
 
   Object.keys(colours).forEach((colour) => {
-    if (!colourIds.includes(colour)) {
+    if (!withTints(colourIds).includes(colour)) {
       problems.push(`Unknown colour: "${colour}"`);
       return;
     }
+    const tint = !colourIds.includes(colour);
+    const base = tint ? colour.replace(/-tint$/, "") : colour;
     expandDateList(colours[colour], problems).forEach((key) => {
-      marks = setMarkForDate(marks, key, buildMark(colour, marks[key]?.muted));
+      const mark = buildMark(base, marks[key]?.muted, { tint });
+      marks = setMarkForDate(marks, key, mark);
     });
   });
 
+  // a link day has no colour of its own, so a colour given for the
+  // same date wins
+  //
+  expandDateList(object.link, problems).forEach((key) => {
+    if (marks[key]?.color) return;
+    const mark = buildMark(null, marks[key]?.muted, { link: true });
+    marks = setMarkForDate(marks, key, mark);
+  });
+
   expandDateList(object.mute, problems).forEach((key) => {
-    marks = setMarkForDate(marks, key, buildMark(marks[key]?.color, true));
+    const { color, tint, link } = marks[key] || {};
+    marks = setMarkForDate(marks, key, buildMark(color, true, { tint, link }));
   });
 
   return marks;
@@ -358,7 +386,10 @@ export const shareObjectToState = function (object, options) {
     legend,
     showToday: isTrue(object.today),
     intervalsEnabled: !!interval,
-    showNotes: notes.length > 0,
+    // a shared calendar opens as just the calendar and its legend; notes
+    // still show in the day popups and behind "Show notes"
+    //
+    showNotes: false,
     zones,
     // the bars on the calendar already show the changes, so the panel
     // stays behind its "Show time zones" button
@@ -413,13 +444,21 @@ export const stateToShareObject = function (state, colourIds) {
   const object = { start: state.startKey, months: state.count };
 
   const colours = colourIds.reduce((acc, colour) => {
-    const keys = keysWhere(marks, (mark) => mark.color === colour);
-    return keys.length ? { ...acc, [colour]: compressDateKeys(keys) } : acc;
+    [false, true].forEach((tint) => {
+      const keys = keysWhere(
+        marks,
+        (mark) => mark.color === colour && !!mark.tint === tint,
+      );
+      if (keys.length) acc[colourTool(colour, tint)] = compressDateKeys(keys);
+    });
+    return acc;
   }, {});
   if (Object.keys(colours).length) object.colours = colours;
 
   const muted = keysWhere(marks, (mark) => mark.muted);
   if (muted.length) object.mute = compressDateKeys(muted);
+  const linked = keysWhere(marks, (mark) => mark.link);
+  if (linked.length) object.link = compressDateKeys(linked);
   if (notes.length) {
     object.notes = notes.map((note) => ({ date: note.date, text: note.text }));
   }
@@ -454,6 +493,7 @@ export const shareObjectToQuery = function (object) {
       list.join(","),
     ]),
     ["mute", object.mute && object.mute.join(",")],
+    ["link", object.link && object.link.join(",")],
     ["every", object.every],
     ["from", object.from],
     ["today", object.today && "1"],
