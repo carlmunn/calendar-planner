@@ -21,7 +21,7 @@ Most calendar apps show one month at a time and hide everything inside events. T
 - **Reset.** Clear colours, muted dates, notes, legend labels or settings, in any combination.
 - **Hide settings.** Collapse the settings panel to a single bar when you just want to look at the calendar.
 - **Share by link.** "Copy link" puts the whole calendar in a URL. Opening it doesn't touch the viewer's own saved calendar unless they choose "Keep this".
-- **Version footer.** Shows the git commit the page was built from, its date and how long ago that was, so you can tell whether the deployed site is current.
+- **Version.** The About panel shows the git commit the page was built from, its date and how long ago that was, so you can tell whether the deployed site is current.
 - **Light and dark themes.** Follows your system setting until you pick one with the theme button.
 - **Saved in the browser.** Everything is kept in `localStorage`. There is no account and no backend.
 
@@ -70,7 +70,7 @@ Uses modern CSS: native nesting, `light-dark()`, `color-mix()`, `:has()` and anc
 
 ```
 scripts/
-  write-version.js  writes src/version.json from git before start/build
+  with-version.js   runs start/build with git version info (About panel, CSS cache-busting)
 public/
   index.html
   llms.txt          link format guide for AI agents
@@ -82,7 +82,7 @@ src/
   SharedBanner.js   banner shown when a calendar is opened from a link
   marks.js          colour/mute logic for clicks, ranges and "Mute past dates"
   shareLink.js      reading and writing calendar links
-  Version.js        version footer (reads the generated src/version.json)
+  Version.js        version line in About (reads the generated src/version.json)
   Month.js          one month as a table of day buttons
   Legend.js         colour legend
   Notes.js          notes list and form

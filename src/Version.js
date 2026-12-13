@@ -7,7 +7,7 @@ import version from "./version.json";
 //
 export default function Version() {
   if (!version.sha) {
-    return <footer className="app-version">Version unknown</footer>;
+    return <p className="app-version">Version unknown</p>;
   }
 
   const committed = parseISO(version.committedAt);
@@ -16,13 +16,13 @@ export default function Version() {
     version.repoUrl && `${version.repoUrl}/commit/${version.sha}`;
 
   return (
-    <footer className="app-version">
+    <p className="app-version">
       Version {commitUrl ? <a href={commitUrl}>{label}</a> : label}
       {" · "}
       <time dateTime={version.committedAt} title={committed.toString()}>
         {format(committed, "d MMM yyyy, HH:mm")}
       </time>{" "}
       ({formatDistanceToNow(committed, { addSuffix: true })})
-    </footer>
+    </p>
   );
 }

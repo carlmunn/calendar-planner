@@ -1,6 +1,12 @@
 import React from "react";
 
-import { format, eachDayOfInterval, endOfMonth, isToday } from "date-fns";
+import {
+  format,
+  addDays,
+  eachDayOfInterval,
+  endOfMonth,
+  isToday,
+} from "date-fns";
 
 const NO_MARKS = {};
 
@@ -88,10 +94,20 @@ export default function Month(props) {
     }
   };
 
-  const renderEmptyCell = function (dayNum, weekdayClass) {
+  // Padding cells belong to the month before or after; their date only
+  // appears on hover so the grid stays clean but they can be identified.
+  //
+  const renderEmptyCell = function (dayNum, weekdayClass, dayIdx) {
+    const cellDate = addDays(month, dayIdx - offset);
     return (
-      <td key={`d-${dayNum}`} className={`${weekdayClass} day-ignored`}>
-        <div className="day"></div>
+      <td
+        key={`d-${dayNum}`}
+        className={`${weekdayClass} day-ignored`}
+        title={format(cellDate, "EEEE d MMMM yyyy")}
+      >
+        <div className="day day-outside" aria-hidden="true">
+          {format(cellDate, "d MMM")}
+        </div>
       </td>
     );
   };
@@ -163,8 +179,10 @@ export default function Month(props) {
               <tr key={`m-${weekNum}`}>
                 {[...new Array(7)].map((_, dayNum) => {
                   const weekdayClass = `day-${dayPos[dayNum]}`.toLowerCase();
-                  const dayStr = lookupDay(weekNum * 7 + dayNum);
-                  if (!dayStr) return renderEmptyCell(dayNum, weekdayClass);
+                  const dayIdx = weekNum * 7 + dayNum;
+                  const dayStr = lookupDay(dayIdx);
+                  if (!dayStr)
+                    return renderEmptyCell(dayNum, weekdayClass, dayIdx);
                   return renderDayCell(dayNum, weekdayClass, dayStr);
                 })}
               </tr>

@@ -5,7 +5,6 @@ import Notes from "./Notes";
 import ResetMenu from "./ResetMenu";
 import About from "./About";
 import SharedBanner from "./SharedBanner";
-import Version from "./Version";
 import useDragSelect from "./useDragSelect";
 import {
   buildMark,
@@ -635,14 +634,13 @@ export default function CalApp(props) {
   return (
     <div className="cal-app">
       <header className="app-bar">
-        <h1 className="app-title">Calendar planner</h1>
         <div className="app-actions">
           {!showSettings && toolActive && (
             <span className="app-tool-status">
               Marking: {toolName(activeTool)}{" "}
               <button
                 type="button"
-                className="link-button"
+                className="bar-button"
                 onClick={() => setActiveTool("none")}
               >
                 Stop
@@ -652,16 +650,12 @@ export default function CalApp(props) {
           <span className="app-copy-status" role="status">
             {copyStatus}
           </span>
-          <button
-            type="button"
-            className="link-button"
-            onClick={handleCopyLink}
-          >
+          <button type="button" className="bar-button" onClick={handleCopyLink}>
             Copy link
           </button>
           <button
             type="button"
-            className="link-button"
+            className="bar-button"
             aria-expanded={showAbout}
             aria-controls="cal-about"
             onClick={() => setShowAbout((current) => !current)}
@@ -670,7 +664,7 @@ export default function CalApp(props) {
           </button>
           <button
             type="button"
-            className="link-button"
+            className="bar-button"
             aria-expanded={showSettings}
             aria-controls="cal-settings"
             onClick={() => setShowSettings((current) => !current)}
@@ -921,8 +915,6 @@ export default function CalApp(props) {
           onHide={() => setShowNotes(false)}
         />
       )}
-
-      <Version />
     </div>
   );
 }

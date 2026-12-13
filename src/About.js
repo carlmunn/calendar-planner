@@ -1,3 +1,5 @@
+import Version from "./Version";
+
 const AGENT_GUIDE_URL = `${process.env.PUBLIC_URL}/llms.txt`;
 
 export default function About(props) {
@@ -31,6 +33,7 @@ export default function About(props) {
         on the 12th". Point it at the{" "}
         <a href={AGENT_GUIDE_URL}>link format guide</a>.
       </p>
+      <Version />
     </section>
   );
 }

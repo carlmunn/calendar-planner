@@ -19,8 +19,8 @@
     "typescript": "4.1.3"
   },
   "scripts": {
-    "start": "node scripts/write-version.js && react-scripts start",
-    "build": "node scripts/write-version.js && react-scripts build",
+    "start": "node scripts/with-version.js start",
+    "build": "node scripts/with-version.js build",
     "test": "react-scripts test --env=jsdom",
     "eject": "react-scripts eject"
   },

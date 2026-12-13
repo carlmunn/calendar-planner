@@ -4,12 +4,12 @@
 
 The app runs entirely in the browser. Nothing is sent to a server. The link is the data.
 
-Base URL: the address of this file without `llms.txt`, for example `https://<host>/calendar-planner/`.
+Base URL: `https://carlmunn.github.io/calendar-planner/` (if you are reading a copy hosted elsewhere, use the address of this file without `llms.txt`).
 
 ## Quick example
 
 ```
-https://<host>/calendar-planner/?start=2027-01-01&months=3&red=2027-01-10..2027-01-20&yellow=2027-02-14&mute=2027-01-01..2027-01-05&legend.red=Trip&legend.yellow=Birthday&note=2027-01-12~Flight+to+Sydney+08%3A40
+https://carlmunn.github.io/calendar-planner/?start=2027-01-01&months=3&red=2027-01-10..2027-01-20&yellow=2027-02-14&mute=2027-01-01..2027-01-05&legend.red=Trip&legend.yellow=Birthday&note=2027-01-12~Flight+to+Sydney+08%3A40
 ```
 
 This opens January to March 2027 with 10 to 20 January in red (labelled "Trip"), 14 February in yellow, 1 to 5 January greyed out, and a note on 12 January.
@@ -54,7 +54,7 @@ For a lot of data, put JSON in the fragment instead: `#data=` followed by the UR
 ```
 
 ```
-https://<host>/calendar-planner/#data=%7B%22start%22%3A%222027-01-01%22%2C...%7D
+https://carlmunn.github.io/calendar-planner/#data=%7B%22start%22%3A%222027-01-01%22%2C...%7D
 ```
 
 `?data=` works as well, but `#data=` is preferred because the fragment is never sent to a server.

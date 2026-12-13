@@ -574,6 +574,15 @@ ul {
 
   td.day-ignored {
     background-color: var(--cal-blank-bg);
+
+    .day-outside {
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+
+    &:hover .day-outside {
+      opacity: 0.7;
+    }
   }
 
   /* Cell fill precedence comes from rule order (same specificity),
@@ -977,26 +986,20 @@ ul {
   .app-bar {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px 16px;
-    align-items: baseline;
-    justify-content: space-between;
+    gap: 12px 16px;
+    align-items: center;
+    justify-content: flex-end;
     max-width: 900px;
-    margin: 0 auto 16px;
+    margin: 0 auto 8px;
+    padding: 0 4px;
     text-align: left;
-  }
-
-  .app-title {
-    margin: 0;
-    font-size: 18px;
-    font-weight: 600;
   }
 
   .app-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 16px;
-    align-items: baseline;
-    font-size: 13px;
+    gap: 8px;
+    align-items: center;
   }
 
   .app-copy-status:empty {
@@ -1005,20 +1008,28 @@ ul {
 
   .app-copy-status,
   .app-tool-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     color: var(--cal-muted);
+    font-size: 13px;
   }
 
-  .app-bar .link-button {
-    padding: 0;
+  /* rarely used, so kept quiet until hovered or focused */
+  /* */
+  .bar-button {
+    padding: 2px 4px;
     border: 0;
     background: none;
-    color: var(--cal-accent);
-    font-size: 13px;
-    font-weight: 600;
+    color: var(--cal-muted);
+    font: inherit;
+    font-size: 12px;
+    white-space: nowrap;
     cursor: pointer;
 
-    &:hover {
-      text-decoration: underline;
+    &:hover,
+    &[aria-expanded="true"] {
+      color: var(--cal-ink);
     }
 
     &:focus-visible {
@@ -1080,13 +1091,14 @@ ul {
   }
 
   .app-version {
-    max-width: 900px;
-    margin: 32px auto 24px;
+    margin: 16px 0 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--cal-border);
     color: var(--cal-muted);
     font-size: 12px;
 
     a {
-      color: inherit;
+      color: var(--cal-ink);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
   }
